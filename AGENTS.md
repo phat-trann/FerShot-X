@@ -1,5 +1,13 @@
 # Agent instructions
 
+## C194 user-authorized 1.6.3 publication (2026-11-30)
+
+User accepts C193 and requests push. Publish the accepted Copy Text global shortcut and Lucide scan-text menu icon as synchronized 1.6.3 through normal main commit/push. Verify accepted snapshots and version-dependent updater/release checks. Preserve existing Apple Silicon signing/updater configuration, credentials, permissions, media and historical releases. No local app bundle or live OS/server actions. Finish at confirmed push without waiting for CI publication; installed shortcut/menu acceptance remains separate.
+
+## C193 Copy Text shortcut and scan-text menu icon (2026-11-30)
+
+Add a global Copy Text default of Command-Shift-T and the matching white 18px Lucide scan-text tray icon. Upgrade legacy unassigned Copy Text once, preserve custom assignments and occupied accelerators, and persist explicit clears in shortcut schema 3. Restore existing shortcuts before trying the new default; registration or persistence failure retains prior assignments. Use fake registries and injected browser checks only. Keep product version 1.6.2; no live recognition, capture, OS registration or publication until requested.
+
 ## C192 user-authorized 1.6.2 publication (2026-11-30)
 
 User explicitly requests pushing C191. Publish its accepted snapshot-safe FTP cleanup, update draft preservation, preview generation and bounded Live Text validation changes as synchronized 1.6.2 through normal main commit/push. Preserve and disclose unresolved R05 Quit persistence, R06 child transport lifetime and R07 timestamp collisions. Verify accepted snapshots, version/release metadata and focused regressions. Keep the existing Apple Silicon signing/updater workflow, credentials, permissions, media and historical releases intact. No local app bundle or live OS/server/signing actions. Finish after confirmed push without waiting for CI publication; installed acceptance remains separate.

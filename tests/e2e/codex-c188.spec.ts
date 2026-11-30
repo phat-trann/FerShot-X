@@ -22,12 +22,13 @@ async function setup(page:Page){
   };
  });
 }
-test("Copy Text selects an area and opens that Local image with Live Text instead of Edit or FTP",async({page})=>{
+for(const event of ["fershot-menu-action","fershot-global-action"]){
+test(`Copy Text via ${event} selects an area and opens that Local image with Live Text instead of Edit or FTP`,async({page})=>{
  await setup(page);await page.goto("/?editor");
- await expect.poll(async()=>(await calls(page,"plugin:event|listen")).some((r:any)=>r.args.event==="fershot-menu-action")).toBe(true);
+ await expect.poll(async()=>(await calls(page,"plugin:event|listen")).some((r:any)=>r.args.event===event)).toBe(true);
  await page.evaluate(()=>(window as any).__AUTO_UPLOAD__=true);
  const popup=page.waitForEvent("popup");
- await page.evaluate(()=>(window as any).__EMIT__("fershot-menu-action","ocr-capture"));
+ await page.evaluate(event=>(window as any).__EMIT__(event,"ocr-capture"),event);
  const library=await popup;
  await expect(library.getByRole("tab",{name:/Local/})).toHaveAttribute("data-state","active");
  await expect(library.getByRole("option",{selected:true})).toHaveCount(1);
@@ -40,6 +41,7 @@ test("Copy Text selects an area and opens that Local image with Live Text instea
  expect((await calls(page,"library_image")).some((r:any)=>r.args.id===id)).toBe(true);
  await expect(page.getByTestId("advanced-workbench-stage")).toHaveCount(0);
 });
+}
 test("cancelled text capture creates no Library handoff and recording blocks text capture",async({page})=>{
  await setup(page);await page.goto("/?editor");
  await expect.poll(async()=>(await calls(page,"plugin:event|listen")).some((r:any)=>r.args.event==="fershot-menu-action")).toBe(true);

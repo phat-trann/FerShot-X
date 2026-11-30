@@ -1,4 +1,4 @@
-# FerShot X 1.6.2
+# FerShot X 1.6.3
 
 Capture, annotate and share screenshots or screen recordings from your Mac’s menu bar. Keep editable Local drafts or upload to your own FTP server and copy a ready-to-share link.
 
@@ -77,6 +77,7 @@ Settings opens in a separate window. Changes save automatically; shortcut rows a
 | Shortcut | Action |
 | --- | --- |
 | ⌘, | Settings |
+| ⇧⌘T | Copy Text from a selected area |
 | ⌘S | Upload the edited image |
 | ⌘C | Copy the edited image, or selected Library items |
 | Escape | Cancel an active operation; otherwise copy and hide Edit |
@@ -85,7 +86,7 @@ Settings opens in a separate window. Changes save automatically; shortcut rows a
 | ⌘W | Close the focused window |
 | ⌘Q | Quit FerShot X |
 
-Capture shortcuts are configured in **Settings → Hotkeys** and shown in the menu-bar menu. Closing a window keeps FerShot X running in the menu bar; ⌘Q exits completely.
+Copy Text defaults to ⇧⌘T unless it already has a custom assignment or that combination is assigned to another action. Change or clear it in **Settings → Hotkeys**. Other capture shortcuts are configured in **Settings → Hotkeys** and shown in the menu-bar menu. Closing a window keeps FerShot X running in the menu bar; ⌘Q exits completely.
 
 ## Updates
 
@@ -114,4 +115,4 @@ No placeholder screenshots are displayed until these files are supplied.
 
 ## Development and release notes
 
-See [development instructions](docs/DEVELOPMENT.md), [1.6.2 release notes](docs/releases/1.6.2.md) and [updater configuration](docs/releases/UPDATES.md). UI conventions are documented in the [interface system](docs/design/INTERFACE.md). Third-party notices are in [docs/third-party](docs/third-party).
+See [development instructions](docs/DEVELOPMENT.md), [1.6.3 release notes](docs/releases/1.6.3.md) and [updater configuration](docs/releases/UPDATES.md). UI conventions are documented in the [interface system](docs/design/INTERFACE.md). Third-party notices are in [docs/third-party](docs/third-party).

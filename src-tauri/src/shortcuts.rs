@@ -21,14 +21,15 @@ type Bindings = BTreeMap<String, Option<String>>;
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SavedBindings { version: u8, bindings: Bindings }
+const COPY_TEXT_SHORTCUT: &str = "Super+Shift+KeyT";
 
-pub fn load_saved_at(path: &std::path::Path) -> Result<ShortcutStatus, NativeError> {
+fn read_saved_at(path: &std::path::Path) -> Result<(Bindings, bool), NativeError> {
     let raw = crate::application_preferences::read_document(path, crate::application_preferences::Document::Shortcuts)?;
-    let bindings = if let Some(raw) = raw {
+    if let Some(raw) = raw {
         #[derive(Deserialize)]
         struct AnyVersion { version: u8, bindings: BTreeMap<String, Option<String>> }
         let saved: AnyVersion = serde_json::from_slice(&raw).map_err(|e| NativeError::new("invalid_shortcut", e.to_string()))?;
-        if saved.version != 1 && saved.version != 2 {
+        if !(1..=3).contains(&saved.version) {
             return Err(NativeError::new("invalid_shortcut", "Unsupported shortcut preferences version."));
         }
         let mut full = empty();
@@ -38,16 +39,29 @@ pub fn load_saved_at(path: &std::path::Path) -> Result<ShortcutStatus, NativeErr
             }
         }
         parse(&full)?;
-        full
+        Ok((full, saved.version < 3))
     } else {
-        empty()
-    };
+        Ok((empty(), true))
+    }
+}
+fn copy_text_default(mut bindings: Bindings) -> Bindings {
+    if bindings["ocr-capture"].is_none() {
+        let key = Shortcut::from_str(COPY_TEXT_SHORTCUT).expect("Bundled Copy Text shortcut");
+        if !bindings.values().flatten().any(|value| Shortcut::from_str(value).is_ok_and(|other| other.id() == key.id())) {
+            bindings.insert("ocr-capture".into(), Some(COPY_TEXT_SHORTCUT.into()));
+        }
+    }
+    bindings
+}
+pub fn load_saved_at(path: &std::path::Path) -> Result<ShortcutStatus, NativeError> {
+    let (bindings, upgrade) = read_saved_at(path)?;
+    let bindings = if upgrade { copy_text_default(bindings) } else { bindings };
     Ok(ShortcutStatus { bindings, faulted: false, restoration_failed:false })
 }
 
 pub fn save_at(path: &std::path::Path, bindings: Bindings) -> Result<ShortcutStatus, NativeError> {
     parse(&bindings)?;
-    let raw = serde_json::to_vec(&SavedBindings { version: 2, bindings: bindings.clone() })
+    let raw = serde_json::to_vec(&SavedBindings { version: 3, bindings: bindings.clone() })
         .map_err(|e| NativeError::new("invalid_shortcut", e.to_string()))?;
     crate::application_preferences::write_document(path, crate::application_preferences::Document::Shortcuts, &raw)?;
     Ok(ShortcutStatus { bindings, faulted: false, restoration_failed:false })
@@ -170,6 +184,9 @@ pub async fn apply_shortcuts(bindings: Bindings, window: tauri::WebviewWindow, a
 
 fn configure_at(path:&std::path::Path,store:&ShortcutStore,bindings:Bindings,registry:&mut impl Registry)->Result<ShortcutStatus,NativeError>{
  let _gate=store.gate.lock().map_err(|_|NativeError::new("shortcut_failed","Shortcut update unavailable."))?;
+ configure_registered_at(path,store,bindings,registry)
+}
+fn configure_registered_at(path:&std::path::Path,store:&ShortcutStore,bindings:Bindings,registry:&mut impl Registry)->Result<ShortcutStatus,NativeError>{
  let old=status(store)?;apply_registered(store,bindings.clone(),registry)?;
  if let Err(error)=save_at(path,bindings){
   if apply_registered(store,old.bindings,registry).is_err(){if let Ok(mut config)=store.config.lock(){if let Some(state)=config.as_mut(){state.faulted=true;state.parsed.clear();}}return Err(NativeError::new("shortcut_cleanup","Saving failed and shortcuts need cleanup. Remove shortcuts, then retry."))}
@@ -179,7 +196,11 @@ fn configure_at(path:&std::path::Path,store:&ShortcutStore,bindings:Bindings,reg
 }
 fn restore_at(path:&std::path::Path,store:&ShortcutStore,registry:&mut impl Registry)->Result<ShortcutStatus,NativeError>{
  let _gate=store.gate.lock().map_err(|_|NativeError::new("shortcut_failed","Shortcut update unavailable."))?;
- let result=load_saved_at(path).and_then(|saved|apply_registered(store,saved.bindings,registry));
+ let result=read_saved_at(path).and_then(|(bindings,upgrade)|{
+  // Restore existing assignments first, so a new default conflict cannot disable them.
+  apply_registered(store,bindings.clone(),registry)?;
+  if upgrade{configure_registered_at(path,store,copy_text_default(bindings),registry)}else{status(store)}
+ });
  store.restoration_failed.store(result.is_err(),Ordering::Release);result
 }
 pub fn restore(app:&tauri::AppHandle)->Result<(),NativeError>{let path=app.path().app_config_dir().map_err(|_|NativeError::new("settings_failed","Shortcut settings unavailable."))?;restore_at(&path,&app.state::<ShortcutStore>(),&mut NativeRegistry(app)).map(|_|())}
@@ -193,6 +214,10 @@ pub async fn configure_shortcuts(bindings:Bindings,window:tauri::WebviewWindow,a
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn write_old_bindings(path: &std::path::Path, bindings: Bindings) {
+        crate::application_preferences::write_document(path, crate::application_preferences::Document::Shortcuts,
+            &serde_json::to_vec(&SavedBindings { version: 2, bindings }).unwrap()).unwrap();
+    }
     #[derive(Default)] struct Fake { keys: BTreeSet<u32>, reject_register: Option<u32>, reject_unregister: BTreeSet<u32> }
     impl Registry for Fake {
         fn register(&mut self, key: Shortcut) -> Result<(), String> {
@@ -204,7 +229,52 @@ mod tests {
             self.keys.remove(&key.id()); Ok(())
         }
     }
-    #[test]fn native_and_global_accelerators_dispatch_once_per_key_action(){let now=std::time::Instant::now();let mut last=None;assert!(dispatch_once(&mut last,"capture-area",now));assert!(!dispatch_once(&mut last,"capture-area",now+std::time::Duration::from_millis(30)));assert!(dispatch_once(&mut last,"capture-area",now+std::time::Duration::from_millis(300)));assert!(dispatch_once(&mut last,"capture-fullscreen",now+std::time::Duration::from_millis(310)));}
+    #[test] fn copy_text_default_installs_once_and_explicit_clear_survives_restart() {
+        let dir = tempfile::tempdir().unwrap(); let store = ShortcutStore::default(); let mut registry = Fake::default();
+        restore_at(dir.path(), &store, &mut registry).unwrap();
+        let installed = status(&store).unwrap().bindings;
+        assert_eq!(installed["ocr-capture"].as_deref(), Some(COPY_TEXT_SHORTCUT));
+        assert_eq!(registry.keys, BTreeSet::from([Shortcut::from_str(COPY_TEXT_SHORTCUT).unwrap().id()]));
+        assert_eq!(load_saved_at(dir.path()).unwrap().bindings, installed);
+        configure_at(dir.path(), &store, empty(), &mut registry).unwrap();
+        let mut restarted = Fake::default();
+        restore_at(dir.path(), &ShortcutStore::default(), &mut restarted).unwrap();
+        assert!(restarted.keys.is_empty());
+        assert!(load_saved_at(dir.path()).unwrap().bindings.values().all(Option::is_none));
+    }
+    #[test] fn legacy_copy_text_default_preserves_other_assignments() {
+        let dir = tempfile::tempdir().unwrap(); let mut old = empty();
+        old.insert("capture-area".into(), Some("Super+Shift+KeyA".into())); write_old_bindings(dir.path(), old.clone());
+        let store = ShortcutStore::default(); let mut registry = Fake::default();
+        restore_at(dir.path(), &store, &mut registry).unwrap();
+        let actual = status(&store).unwrap().bindings;
+        assert_eq!(actual["capture-area"], old["capture-area"]);
+        assert_eq!(actual["ocr-capture"].as_deref(), Some(COPY_TEXT_SHORTCUT)); assert_eq!(registry.keys.len(), 2);
+    }
+    #[test] fn legacy_custom_text_binding_and_existing_default_owner_are_never_replaced() {
+        for action in ["ocr-capture", "capture-area"] {
+            let dir = tempfile::tempdir().unwrap(); let mut old = empty();
+            old.insert(action.into(), Some(if action == "ocr-capture" { "Super+Alt+KeyT" } else { COPY_TEXT_SHORTCUT }.into()));
+            write_old_bindings(dir.path(), old.clone()); let store = ShortcutStore::default();
+            restore_at(dir.path(), &store, &mut Fake::default()).unwrap();
+            assert_eq!(status(&store).unwrap().bindings, old);
+            assert_eq!(load_saved_at(dir.path()).unwrap().bindings, old);
+        }
+    }
+    #[test] fn new_default_os_conflict_keeps_existing_shortcuts_and_saved_document() {
+        let dir = tempfile::tempdir().unwrap(); let mut old = empty();
+        old.insert("capture-area".into(), Some("Super+Shift+KeyA".into())); write_old_bindings(dir.path(), old.clone());
+        let before = crate::application_preferences::read_document(dir.path(), crate::application_preferences::Document::Shortcuts).unwrap();
+        let store = ShortcutStore::default(); let mut registry = Fake { reject_register: Some(Shortcut::from_str(COPY_TEXT_SHORTCUT).unwrap().id()), ..Fake::default() };
+        assert!(restore_at(dir.path(), &store, &mut registry).is_err());
+        let actual = status(&store).unwrap(); assert!(actual.restoration_failed); assert!(!actual.faulted); assert_eq!(actual.bindings, old);
+        assert_eq!(registry.keys, BTreeSet::from([Shortcut::from_str("Super+Shift+KeyA").unwrap().id()]));
+        assert_eq!(crate::application_preferences::read_document(dir.path(), crate::application_preferences::Document::Shortcuts).unwrap(), before);
+        registry.reject_register = None;
+        restore_at(dir.path(), &store, &mut registry).unwrap();
+        assert!(!status(&store).unwrap().restoration_failed); assert_eq!(registry.keys.len(), 2);
+    }
+    #[test]fn native_and_global_accelerators_dispatch_once_per_key_action(){let now=std::time::Instant::now();let mut last=None;assert!(dispatch_once(&mut last,"ocr-capture",now));assert!(!dispatch_once(&mut last,"ocr-capture",now+std::time::Duration::from_millis(30)));assert!(dispatch_once(&mut last,"ocr-capture",now+std::time::Duration::from_millis(300)));assert!(dispatch_once(&mut last,"capture-fullscreen",now+std::time::Duration::from_millis(310)));}
     #[test]fn recording_bindings_restore_and_preserve_legacy_saved_maps(){let dir=tempfile::tempdir().unwrap();let mut map=empty();map.insert("record-screen".into(),Some("Super+Shift+KeyR".into()));map.insert("record-area".into(),Some("Super+Alt+KeyR".into()));map.insert("record-stop".into(),Some("Super+Shift+KeyX".into()));let mut registry=Fake::default();let state=ShortcutStore::default();configure_at(dir.path(),&state,map.clone(),&mut registry).unwrap();let restored=ShortcutStore::default();restore_at(dir.path(),&restored,&mut Fake::default()).unwrap();assert_eq!(status(&restored).unwrap().bindings,map);let mut ten=map.clone();ten.remove("record-stop");crate::application_preferences::write_document(dir.path(),crate::application_preferences::Document::Shortcuts,&serde_json::to_vec(&SavedBindings{version:2,bindings:ten}).unwrap()).unwrap();let ten=load_saved_at(dir.path()).unwrap();assert_eq!(ten.bindings["record-stop"],None);assert_eq!(ten.bindings["record-area"],map["record-area"]);let mut legacy=empty();legacy.remove("record-screen");legacy.remove("record-area");legacy.remove("record-stop");crate::application_preferences::write_document(dir.path(),crate::application_preferences::Document::Shortcuts,&serde_json::to_vec(&SavedBindings{version:2,bindings:legacy}).unwrap()).unwrap();let upgraded=load_saved_at(dir.path()).unwrap();assert_eq!(upgraded.bindings.len(),11);assert_eq!(upgraded.bindings["record-stop"],None);assert_eq!(upgraded.bindings["record-screen"],None);}
     #[test]fn installs_persists_restores_and_removes_as_one_configuration(){
         let dir=tempfile::tempdir().unwrap();let mut bindings=empty();bindings.insert("capture-area".into(),Some("Super+Shift+KeyA".into()));let store=ShortcutStore::default();let mut registry=Fake::default();

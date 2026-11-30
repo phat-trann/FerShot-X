@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "id": "20261130T185014-codex-C194-2c884793",
+  "created_at": "2026-11-30T18:50:14.760293+07:00",
+  "agent": "codex",
+  "request": "publish-copy-text-1.6.3-20261130",
+  "task": "C194",
+  "completion": "done",
+  "summary": "Prepared accepted Copy Text shortcut and scan-text menu icon for user-authorized 1.6.3 publication via normal main push.",
+  "files": [
+    "AGENTS.md",
+    "README.md",
+    "coordination/build-tasks.json",
+    "package.json",
+    "package-lock.json",
+    "src-tauri/Cargo.toml",
+    "src-tauri/Cargo.lock",
+    "src-tauri/tauri.conf.json",
+    "src-tauri/src/shortcuts.rs",
+    "src-tauri/src/menu_bar.rs",
+    "src-tauri/icons/menu/scan-text.png",
+    "tests/e2e/codex-c188.spec.ts",
+    "docs/agents/codex/C193-copy-text-shortcut.md",
+    "docs/agents/codex/C194-publication.md",
+    "docs/releases/1.6.3.md"
+  ],
+  "file_sha256": {
+    "AGENTS.md": "0e2cc3bebbdb7f857853fd03b1d4c66d0678a0678216d09303a60d365fbb6130",
+    "README.md": "2a344f5ab6136cdb702e4a8ef4e8e1de75d92979da4446a188529c7e5c53267b",
+    "coordination/build-tasks.json": "980ebb5e47057112236814ca960224790bcfe0d0e4f4185fe6d91ee46b09302c",
+    "package.json": "620055944820059c0e5f8b9b5947e89eb9c17b74061334d42acffe8b8c33bc03",
+    "package-lock.json": "b5e280e35f8e0d714de00f5d55a834747a85c534f2a5b3c906394e9cc0899a66",
+    "src-tauri/Cargo.toml": "b57ca4b86eec7c57b6895574e81fc770de42b328163482bae4c021f6e6865bef",
+    "src-tauri/Cargo.lock": "2e90d5e3f7cfbf22e3a9e847a5ea1178c6abca47d387c866dd315d5226040fa0",
+    "src-tauri/tauri.conf.json": "7ffae9ec44c63d3805fb1c165a5d7449604356044c9bf691a8e1fd12d25a97f8",
+    "src-tauri/src/shortcuts.rs": "6385b7ccf6f7e7ce3c74d414a3d947c0c7e87bb7f1c3185b398425b3f78afe90",
+    "src-tauri/src/menu_bar.rs": "2c22772da8e07f6d9f8b445519fd1cf85b2c9a4e32ac1fe4fe1ea3914347fd6d",
+    "src-tauri/icons/menu/scan-text.png": "134fc599e93a93d3bf7a480a3c473d5f1c2a6969dda292e98f3e1447fa2ccb03",
+    "tests/e2e/codex-c188.spec.ts": "32a4732c45ad044acaacd619a1be2c63ab60e2cc97fc1230d865d905a9ad5167",
+    "docs/agents/codex/C193-copy-text-shortcut.md": "6cad8f5ed4b056eebcfcfcfa0835313d066a927aa1f6dc24e25b56da6121cef0",
+    "docs/agents/codex/C194-publication.md": "36fa6858ebed8149feca2b32e773d507d38744a085f9d3b9f50622c62507431c",
+    "docs/releases/1.6.3.md": "a81fd80f68325fc6578bbb7ab44072c6899b4e4277e72bd01abb6c09b785c1b5"
+  },
+  "checks": [
+    "All 8 C193 snapshots matched before preparation; implementation/test/report snapshots unchanged",
+    "Version sync check and main release eligibility 1.6.2 to 1.6.3 passed",
+    "Python version/release tooling: 10 passed; injected Playwright updater install/restart: 1 passed",
+    "C193 unchanged-source evidence: TypeScript passed; native 16 and injected browser 4 passed",
+    "Dependencies, permissions and signing/updater configuration unchanged",
+    "Formatting/lint delegated to Copilot H01; not run"
+  ],
+  "risks": [
+    "Installed global shortcut/menu/Live Text checks remain separate from historical MVP 100%; shortcut schema 3 does not support older application downgrades.",
+    "Normal main commit/push authorized; final push confirmation reported separately without waiting for CI."
+  ],
+  "review": "pending"
+}

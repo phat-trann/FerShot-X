@@ -6076,6 +6076,26 @@
       "shared_claim": "root-wiring",
       "owned_paths": "Accepted C191 source, synchronized product versions, release notes, normal main commit/push",
       "inputs": "User explicitly requests pushing the risk review corrections"
+    },
+    {
+      "id": "C193",
+      "agent": "codex",
+      "title": "Copy Text global shortcut and Lucide scan-text menu icon",
+      "state": "READY",
+      "work_kind": "integration",
+      "shared_claim": "root-wiring",
+      "owned_paths": "src-tauri/src/shortcuts.rs; src-tauri/src/menu_bar.rs; src-tauri/icons/menu/scan-text.png; tests/e2e/codex-c188.spec.ts; README.md; docs/agents/codex/C193-copy-text-shortcut.md",
+      "inputs": "User requests a Copy Text keyboard shortcut and scan-text icon"
+    },
+    {
+      "id": "C194",
+      "agent": "codex",
+      "title": "Publish accepted Copy Text shortcut and scan-text icon as 1.6.3",
+      "state": "READY",
+      "work_kind": "integration",
+      "shared_claim": "root-wiring",
+      "owned_paths": "Accepted C193 snapshots; synchronized product metadata; docs/releases/1.6.3.md; docs/agents/codex/C194-publication.md; normal main commit/push",
+      "inputs": "User explicitly requests pushing completed C193"
     }
   ],
   "allocation": "Codex sole active client; external Antigravity and Copilot inactive; preserve historical authorship.",
@@ -6268,7 +6288,9 @@
       "C189",
       "C190",
       "C191",
-      "C192"
+      "C192",
+      "C193",
+      "C194"
     ],
     "copilot": []
   },

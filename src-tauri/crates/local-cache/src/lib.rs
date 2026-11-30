@@ -317,7 +317,7 @@ impl LocalCache {
         if entries.len() - usize::from(existing_size > 0) >= self.limits.max_entries {
             return Err(CacheError::EntryCountLimit);
         }
-        let total = self.storage_bytes(&entries)?;
+        let total = self.storage_bytes()?;
         let new_total = total.saturating_sub(existing_size).saturating_sub(self.draft_size(id)?).saturating_add(png_bytes.len() as u64).saturating_add(draft.map_or(0,|bytes|bytes.len()as u64));
         if new_total > self.limits.max_total_bytes {
             return Err(CacheError::TotalBytesLimit);
@@ -454,7 +454,7 @@ impl LocalCache {
         let path=file_path(&self.root,id,".draft");
         match fs::symlink_metadata(&path){Ok(meta)=>{if meta.file_type().is_symlink(){return Err(CacheError::SymlinkRejected(path))}if !meta.is_file(){return Err(CacheError::NotDirectory(path))}Ok(meta.len())},Err(e)if e.kind()==io::ErrorKind::NotFound=>Ok(0),Err(source)=>Err(CacheError::Io{path,source})}
     }
-    fn storage_bytes(&self,_entries:&[CacheEntry])->Result<u64,CacheError>{
+    fn storage_bytes(&self)->Result<u64,CacheError>{
         let mut bytes=0u64;for entry in fs::read_dir(&self.root).map_err(|source|CacheError::Io{path:self.root.clone(),source})?.flatten(){if matches!(entry.path().extension().and_then(|value|value.to_str()),Some("png"|"draft")){let meta=fs::symlink_metadata(entry.path()).map_err(|source|CacheError::Io{path:entry.path(),source})?;bytes=bytes.saturating_add(meta.len());}}Ok(bytes)
     }
     /// Bounded, private companion document; never scans or removes user files.
@@ -462,7 +462,7 @@ impl LocalCache {
         validate_id(id)?;
         if bytes.len()>MAX_DRAFT_BYTES{return Err(CacheError::EntryTooLarge{size:bytes.len(),max:MAX_DRAFT_BYTES})}
         let mut metadata=self.metadata(id)?;
-        let total=self.storage_bytes(&self.list_valid()?)?.saturating_sub(self.draft_size(id)?).saturating_add(bytes.len()as u64);
+        let total=self.storage_bytes()?.saturating_sub(self.draft_size(id)?).saturating_add(bytes.len()as u64);
         if total>self.limits.max_total_bytes{return Err(CacheError::TotalBytesLimit)}
         metadata.revision=metadata.revision.saturating_add(1);let json=serde_json::to_vec(&metadata).map_err(|_|CacheError::MalformedMetadata(file_path(&self.root,id,META_SUFFIX)))?;
         transaction::commit(&self.root,id,[transaction::Change::Keep,transaction::Change::Write(&json),transaction::Change::Write(bytes)])

@@ -2,6 +2,7 @@
 use crate::diagnostics::{self, Area as LogArea, Event as LogEvent, Code as LogCode};
 use crate::imaging::{NativeError, decode_input};
 use fershot_image_core::ExportFormat;
+use base64::{Engine as _,engine::general_purpose::STANDARD};
 use chrono::{Datelike, Timelike};
 use serde::{Deserialize, Serialize};
 use std::{fs, io::Write, path::{Path, PathBuf}, process::{Command, Stdio}, sync::{Mutex, atomic::{AtomicU64, Ordering}}, time::{SystemTime, UNIX_EPOCH}};
@@ -462,28 +463,59 @@ mod tests {
     }
 }
 
-pub fn library_image(app:&tauri::AppHandle,id:&str)->Result<(String,crate::imaging::ImagePayload),NativeError>{valid_id(id)?;let job={let store=app.state::<FtpStore>();let _lock=store.0.lock().map_err(|_|fail("FTP store unavailable."))?;load(&root(app)?)?.into_iter().find(|j|j.item.id==id).ok_or_else(||fail("Upload history is unavailable."))?};let bytes=https_preview(app,&job)?;let raster=fershot_image_core::Raster::decode(&bytes).map_err(|_|fail("The HTTPS image is invalid or exceeds image limits."))?;Ok((job.item.name,crate::imaging::payload(raster)?))}
+pub fn library_image(app:&tauri::AppHandle,id:&str)->Result<(String,crate::imaging::ImagePayload),NativeError>{valid_id(id)?;let job={let store=app.state::<FtpStore>();let _lock=store.0.lock().map_err(|_|fail("FTP store unavailable."))?;load(&root(app)?)?.into_iter().find(|j|j.item.id==id).ok_or_else(||fail("Upload history is unavailable."))?};Ok((job.item.name.clone(),https_preview(app,&job)?))}
 #[cfg(test)]fn library_image_at(dir:&Path,id:&str)->Result<(String,crate::imaging::ImagePayload),NativeError>{
  valid_id(id)?;let job=load(dir)?.into_iter().find(|j|j.item.id==id).ok_or_else(||fail("Upload history is unavailable."))?;let path=dir.join(format!("{id}.png"));let meta=fs::symlink_metadata(&path).map_err(|_|fail("Upload preview is unavailable."))?;if !meta.is_file()||meta.file_type().is_symlink()||meta.len()>32*1024*1024{return Err(fail("Upload preview is invalid."))}let bytes=fs::read(path).map_err(|_|fail("Upload preview is unavailable."))?;let raster=fershot_image_core::Raster::decode(&bytes).map_err(|_|fail("Upload preview is invalid."))?;Ok((job.item.name,crate::imaging::payload(raster)?))
 }
 
+fn preview_payload(bytes:Vec<u8>)->Result<crate::imaging::ImagePayload,NativeError>{
+ let raster=fershot_image_core::Raster::decode(&bytes).map_err(|_|fail("The HTTPS image is invalid or exceeds image limits."))?;
+ if !bytes.starts_with(b"\x89PNG\r\n\x1a\n"){return crate::imaging::payload(raster)}
+ let(width,height)=raster.dimensions();Ok(crate::imaging::ImagePayload{png_base64:STANDARD.encode(&bytes),width,height,byte_size:bytes.len(),display_scale:None})
+}
+fn thumbnail_payload(dir:&Path,id:&str)->Result<crate::imaging::ImagePayload,NativeError>{
+ valid_id(id)?;let path=dir.join(format!("{id}.thumb.png"));let meta=fs::symlink_metadata(&path).map_err(|_|fail("Thumbnail unavailable."))?;
+ if !meta.is_file()||meta.file_type().is_symlink()||meta.len()>128*1024{return Err(fail("Thumbnail is invalid."))}
+ let image=preview_payload(fs::read(&path).map_err(|_|fail("Thumbnail unavailable."))?).map_err(|_|fail("Thumbnail is invalid."))?;
+ if image.width>128||image.height>96{return Err(fail("Thumbnail dimensions are invalid."))}Ok(image)
+}
 fn ensure_thumbnail(dir:&Path,id:&str)->Result<(),NativeError>{
- valid_id(id)?;let thumb=dir.join(format!("{id}.thumb.png"));if thumb.exists(){let meta=fs::symlink_metadata(&thumb).map_err(|_|fail("Thumbnail unavailable."))?;if !meta.is_file()||meta.file_type().is_symlink()||meta.len()>128*1024{return Err(fail("Thumbnail is invalid."))}let bytes=fs::read(&thumb).map_err(|_|fail("Thumbnail unavailable."))?;let raster=fershot_image_core::Raster::decode(&bytes).map_err(|_|fail("Thumbnail is invalid."))?;let(w,h)=raster.dimensions();if w>128||h>96{return Err(fail("Thumbnail dimensions are invalid."))}return Ok(())}
+ valid_id(id)?;let thumb=dir.join(format!("{id}.thumb.png"));if thumb.exists(){return thumbnail_payload(dir,id).map(|_|())}
  let path=dir.join(format!("{id}.png"));let meta=fs::symlink_metadata(&path).map_err(|_|fail("Retry pixels unavailable."))?;if !meta.is_file()||meta.file_type().is_symlink()||meta.len()>32*1024*1024{return Err(fail("Retry pixels invalid."))}let bytes=fs::read(path).map_err(|_|fail("Retry pixels unavailable."))?;let image=fershot_image_core::Raster::decode(&bytes).map_err(|_|fail("Retry image invalid."))?.resize(128,96).map_err(|_|fail("Thumbnail could not be resized."))?;write_private(&thumb,&image.encode(ExportFormat::Png).map_err(|_|fail("Thumbnail could not be encoded."))?)
 }
 fn finalize_success(dir:&Path,id:&str)->Result<(),NativeError>{ensure_thumbnail(dir,id)?;let _=fs::remove_file(dir.join(format!("{id}.png")));let _=fs::remove_file(dir.join(format!("{id}.mp4")));Ok(())}
-pub fn thumbnail(app:&tauri::AppHandle,id:&str)->Result<crate::imaging::ImagePayload,NativeError>{valid_id(id)?;let store=app.state::<FtpStore>();let _lock=store.0.lock().map_err(|_|fail("FTP state unavailable."))?;let dir=root(app)?;if !load(&dir)?.iter().any(|j|j.item.id==id){return Err(fail("Upload history is unavailable."))}ensure_thumbnail(&dir,id)?;let path=dir.join(format!("{id}.thumb.png"));let bytes=fs::read(path).map_err(|_|fail("Thumbnail unavailable."))?;let raster=fershot_image_core::Raster::decode(&bytes).map_err(|_|fail("Thumbnail is invalid."))?;let(w,h)=raster.dimensions();if w>128||h>96{return Err(fail("Thumbnail dimensions are invalid."))}crate::imaging::payload(raster)}
-type PreviewCache=Vec<(String,std::time::Instant,Vec<u8>)>;
+pub fn thumbnail(app:&tauri::AppHandle,id:&str)->Result<crate::imaging::ImagePayload,NativeError>{valid_id(id)?;let store=app.state::<FtpStore>();let _lock=store.0.lock().map_err(|_|fail("FTP state unavailable."))?;let dir=root(app)?;if !load(&dir)?.iter().any(|j|j.item.id==id){return Err(fail("Upload history is unavailable."))}if !dir.join(format!("{id}.thumb.png")).exists(){ensure_thumbnail(&dir,id)?;}thumbnail_payload(&dir,id)}
+type PreviewCache=Vec<(String,std::time::Instant,crate::imaging::ImagePayload)>;
+
+#[cfg(test)]mod preview_payload_tests{
+ use super::*;
+ #[test]fn preview_keeps_valid_png_bytes_and_normalizes_jpeg(){
+  let raster=fershot_image_core::Raster::from_rgba(2,1,vec![12,34,56,255,78,90,123,128]).unwrap();
+  let bytes=raster.encode(ExportFormat::Png).unwrap();let image=preview_payload(bytes.clone()).unwrap();
+  assert_eq!(STANDARD.decode(image.png_base64).unwrap(),bytes);assert_eq!((image.width,image.height),(2,1));
+  let jpeg=raster.encode(ExportFormat::Jpeg{quality:90}).unwrap();let converted=preview_payload(jpeg).unwrap();
+  assert!(STANDARD.decode(converted.png_base64).unwrap().starts_with(b"\x89PNG\r\n\x1a\n"));assert!(preview_payload(bytes[..24].to_vec()).is_err());
+ }
+ #[test]fn thumbnail_reuse_validates_bounds_and_preserves_encoded_pixels(){
+  let dir=tempfile::tempdir().unwrap();let path=dir.path().join("123-1.thumb.png");
+  let raster=fershot_image_core::Raster::from_rgba(2,1,vec![12,34,56,255,78,90,123,128]).unwrap();let bytes=raster.encode(ExportFormat::Png).unwrap();
+  fs::write(&path,&bytes).unwrap();assert_eq!(STANDARD.decode(thumbnail_payload(dir.path(),"123-1").unwrap().png_base64).unwrap(),bytes);
+  assert!(thumbnail_payload(dir.path(),"../123-1").is_err());
+  let large=fershot_image_core::Raster::from_rgba(129,1,vec![255;129*4]).unwrap().encode(ExportFormat::Png).unwrap();fs::write(&path,large).unwrap();assert!(thumbnail_payload(dir.path(),"123-1").is_err());
+  #[cfg(unix)]{fs::remove_file(&path).unwrap();let source=dir.path().join("original.png");fs::write(&source,&bytes).unwrap();std::os::unix::fs::symlink(&source,&path).unwrap();assert!(thumbnail_payload(dir.path(),"123-1").is_err());assert_eq!(fs::read(source).unwrap(),bytes);}
+ }
+}
 static PREVIEWS:std::sync::OnceLock<Mutex<PreviewCache>>=std::sync::OnceLock::new();
-fn https_preview(app:&tauri::AppHandle,job:&Job)->Result<Vec<u8>,NativeError>{
+fn https_preview(app:&tauri::AppHandle,job:&Job)->Result<crate::imaging::ImagePayload,NativeError>{
  let cache=PREVIEWS.get_or_init(||Mutex::new(Vec::new()));if let Ok(entries)=cache.lock(){if let Some((_,_,bytes))=entries.iter().find(|(id,time,_)|id==&job.item.id&&time.elapsed().as_secs()<60){return Ok(bytes.clone())}}
  let url=tauri::Url::parse(&job.item.url).map_err(|_|fail("Image URL is invalid."))?;if url.scheme()!="https"||!url.username().is_empty()||url.password().is_some(){return Err(fail("Full image preview requires an HTTPS public URL."))}
  let auth=preview_settings(app)?;let origin=url.origin().ascii_serialization();let mut command=Command::new("/usr/bin/curl");command.args(["--disable","--config","-","--silent","--fail","--globoff","--proto","=https","--connect-timeout","10","--max-time","30","--max-filesize","33554432","--write-out","%{http_code}","--url"]).arg(job.item.url.as_str());
  let config=if auth.enabled&&auth.origin==origin{let secret=crate::ftp_credentials::get(app,&preview_account(&auth)).map_err(|_|fail("HTTPS preview password is unavailable. Save it in Settings → Uploading."))?;if secret.is_empty()||secret.chars().any(char::is_control){return Err(fail("Save the HTTPS preview password in Settings → Uploading."))}format!("user = {}\nbasic\n",quoted(&format!("{}:{}",auth.username,secret)))}else{command.args(["--location","--max-redirs","3","--proto-redir","=https"]);String::new()};
  let mut child=command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|_|fail("HTTPS preview transport unavailable."))?;if child.stdin.take().ok_or_else(||fail("HTTPS preview input unavailable."))?.write_all(config.as_bytes()).is_err(){let _=child.kill();let _=child.wait();return Err(fail("HTTPS preview setup failed."))}
  use std::io::Read;let mut bytes=Vec::new();let result=child.stdout.take().ok_or_else(||fail("HTTPS image unavailable."))?.take(32*1024*1024+4).read_to_end(&mut bytes);if result.is_err()||bytes.len()>32*1024*1024+3{let _=child.kill();let _=child.wait();return Err(fail("HTTPS preview exceeds the image limit."))}let status=child.wait().map_err(|_|fail("HTTPS preview stopped."))?;let code=if bytes.len()>=3{let tail=bytes.split_off(bytes.len()-3);String::from_utf8(tail).unwrap_or_default()}else{String::new()};if code=="401"||code=="403"{return Err(fail("HTTPS preview authentication was rejected. Check HTTP username/password in Settings → Uploading, then retry preview."))}if !status.success()||!code.starts_with('2'){return Err(fail("HTTPS preview could not be loaded. Check the upload status, HTTPS URL and server connection, then retry."))}
- fershot_image_core::Raster::decode(&bytes).map_err(|_|fail("The HTTPS image is not a supported image."))?;
- if bytes.len()<=8*1024*1024{if let Ok(mut entries)=cache.lock(){entries.retain(|(id,time,_)|id!=&job.item.id&&time.elapsed().as_secs()<60);while entries.len()>=2{entries.remove(0);}entries.push((job.item.id.clone(),std::time::Instant::now(),bytes.clone()));}}Ok(bytes)
+ let image=preview_payload(bytes)?;
+ // Bound the encoded cache itself to two 8-MiB entries, including base64 overhead.
+ if image.png_base64.len()<=8*1024*1024{if let Ok(mut entries)=cache.lock(){entries.retain(|(id,time,_)|id!=&job.item.id&&time.elapsed().as_secs()<60);while entries.len()>=2{entries.remove(0);}entries.push((job.item.id.clone(),std::time::Instant::now(),image.clone()));}}Ok(image)
 }
 fn delete_command(job:&Job)->Command{let mut command=Command::new("/usr/bin/curl");command.args(["--disable","--config","-","--silent","--fail","--globoff","--proto","=ftp","--noproxy","*","--connect-timeout","15","--max-time","30","--head","--ftp-pasv","--ftp-skip-pasv-ip","--disable-epsv","--quote"]).arg(format!("DELE {}",job.item.remote_path)).arg("--url").arg(format!("ftp://{}:{}/",job.settings.host,job.settings.port)).arg("--output").arg("/dev/null");if job.settings.secure{command.arg("--ssl-reqd");}command}
 #[tauri::command]pub async fn ftp_delete_remote(id:String,confirmed:bool,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<(),NativeError>{

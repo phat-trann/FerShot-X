@@ -1,6 +1,6 @@
 import {Audio} from "../../components/ui/audio";
 import {useVideoPlayback} from "./useVideoPlayback";
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
 import {Play,Pause} from "lucide-react";
 import {Video} from "../../components/ui/video";
 import {Button} from "../../components/ui/button";
@@ -10,7 +10,7 @@ import {formatTime,type VideoClip,type VideoDocument} from "./model";
 import {VideoEffects} from "./VideoEffects";
 export function VideoPreview({clip,document:doc}:{clip:VideoClip;document?:VideoDocument|null}){
  const video=useRef<HTMLVideoElement>(null),host=useRef<HTMLDivElement>(null),[error,setError]=useState(false),[size,setSize]=useState({width:640,height:360});
- const draft=doc?.draft??{schemaVersion:1 as const,startMs:0,endMs:clip.durationMs,muted:false,cursorVisible:false,cursorSize:24,clickHighlight:false,highlights:[]};
+ const draft=useMemo(()=>doc?.draft??{schemaVersion:1 as const,startMs:0,endMs:clip.durationMs,muted:false,cursorVisible:false,cursorSize:24,clickHighlight:false,highlights:[]},[doc?.draft,clip.durationMs]);
  const {audio,time,playing,seek,toggle,playbackError,videoVisible}=useVideoPlayback(draft,video);
  const start=draft.startMs,end=draft.endMs,scale=Math.min(size.width/clip.width,size.height/clip.height),width=clip.width*scale,height=clip.height*scale;
  useEffect(()=>{const element=host.current;if(!element)return;const measure=()=>setSize({width:Math.max(1,element.clientWidth),height:Math.max(1,element.clientHeight)});const observer=new ResizeObserver(measure);observer.observe(element);measure();return()=>observer.disconnect();},[]);

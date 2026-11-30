@@ -85,6 +85,13 @@ fn reader(bytes: &[u8]) -> Result<ImageReader<Cursor<&[u8]>>, TransformError> {
 }
 
 impl Raster {
+    /// Take ownership of bounded, straight-alpha RGBA pixels without an encode/decode round trip.
+    pub fn from_rgba(width:u32,height:u32,rgba:Vec<u8>)->Result<Self,TransformError>{
+        dimensions(width,height)?;
+        if rgba.len()!=width as usize*height as usize*4{return Err(TransformError::InvalidBounds)}
+        let pixels=image::RgbaImage::from_raw(width,height,rgba).ok_or(TransformError::InvalidBounds)?;
+        Ok(Self(DynamicImage::ImageRgba8(pixels)))
+    }
     pub fn decode(bytes: &[u8]) -> Result<Self, TransformError> {
         if bytes.len() > MAX_INPUT_BYTES {
             return Err(TransformError::InputLimit);
@@ -322,6 +329,16 @@ mod tests {
         assert!(dimensions(0, 1).is_err());
         assert!(dimensions(MAX_DIMENSION + 1, 1).is_err());
         assert!(dimensions(8192, 8192).is_err());
+    }
+    #[test]
+    fn owned_rgba_preserves_channels_and_enforces_exact_pixel_bounds(){
+        let bytes=vec![12,34,56,0,78,90,123,128];
+        let raster=Raster::from_rgba(2,1,bytes.clone()).unwrap();
+        assert_eq!(raster.dimensions(),(2,1));assert_eq!(raster.rgba_bytes(),bytes);
+        assert_eq!(Raster::decode(&raster.encode(ExportFormat::Png).unwrap()).unwrap().rgba_bytes(),bytes);
+        for (w,h,len) in [(0,1,0),(1,1,3),(1,1,5),(MAX_DIMENSION+1,1,0),(8192,8192,0)]{
+            assert!(Raster::from_rgba(w,h,vec![0;len]).is_err());
+        }
     }
     #[test]
     fn truncated_png_is_not_accepted_as_a_decoded_image() {

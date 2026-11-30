@@ -1,5 +1,5 @@
 //! The Local library persists private PNG copies, never user originals.
-use crate::imaging::{ImagePayload, NativeError, decode_input, validate_window_label};
+use crate::imaging::{ImagePayload, NativeError, decode_input_bytes, validate_window_label};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use fershot_image_core::{ExportFormat, Raster};
 use fershot_local_cache::{CacheEntry, CacheLimits, LocalCache};
@@ -52,10 +52,17 @@ fn list_at(cache: &LocalCache) -> Result<Vec<Entry>, NativeError> {
     result.reverse();
     Ok(result)
 }
-fn store_at(cache: &LocalCache, request: StoreRequest, now: u64) -> Result<Entry, NativeError> {
-    let raster = decode_input(&request.png_base64)?;
+fn validated_png(text:&str)->Result<(Vec<u8>,u32,u32),NativeError>{
+    let bytes=decode_input_bytes(text)?;
+    let raster=Raster::decode(&bytes).map_err(|_|fail())?;
     let (width, height) = raster.dimensions();
-    let png = raster.encode(ExportFormat::Png).map_err(|_| fail())?;
+    // PNG callers already provide immutable encoded pixels. Validate them once,
+    // preserving the exact bytes used by the draft checksum instead of recompressing.
+    let png=if bytes.starts_with(b"\x89PNG\r\n\x1a\n"){bytes}else{raster.encode(ExportFormat::Png).map_err(|_|fail())?};
+    Ok((png,width,height))
+}
+fn store_at(cache: &LocalCache, request: StoreRequest, now: u64) -> Result<Entry, NativeError> {
+    let (png,width,height)=validated_png(&request.png_base64)?;
     cache.prune(now).map_err(|_| fail())?;
     let metadata = cache.store(&request.id, &request.name, &png, now).map_err(|_| fail())?;
     Ok(entry(metadata, width, height))
@@ -140,10 +147,43 @@ mod tests {
         assert!(cache.remove("../original").is_err());
         assert_eq!(std::fs::read(original).unwrap(), b"user original");
     }
+    #[test]
+    fn validated_png_preserves_original_bytes_and_rejects_corrupt_pixels() {
+        let source=request("capture-1");let png=STANDARD.decode(&source.png_base64).unwrap();
+        let(bytes,w,h)=validated_png(&source.png_base64).unwrap();
+        assert_eq!(bytes,png);assert_eq!((w,h),(3,2));
+        assert!(validated_png(&STANDARD.encode(&png[..24])).is_err());
+        let mut jpeg=std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(3,2,image::Rgb([12,30,50]))).write_to(&mut jpeg,image::ImageFormat::Jpeg).unwrap();
+        let(converted,w,h)=validated_png(&STANDARD.encode(jpeg.into_inner())).unwrap();
+        assert!(converted.starts_with(b"\x89PNG\r\n\x1a\n"));assert_eq!((w,h),(3,2));
+    }
+    #[test]
+    fn local_thumbnail_needs_no_draft_and_keeps_original_unchanged() {
+        let dir=tempfile::tempdir().unwrap();let cache=LocalCache::open(dir.path(),CacheLimits::default()).unwrap();
+        let source=request("capture-1");let original=STANDARD.decode(&source.png_base64).unwrap();
+        store_at(&cache,source,100).unwrap();
+        cache.write_draft("capture-1",b"damaged legacy draft").unwrap();
+        let thumb=thumbnail_at(&cache,"capture-1").unwrap();
+        assert_eq!((thumb.width,thumb.height),(128,85));
+        assert_eq!(cache.read("capture-1").unwrap().png_bytes,original);
+        assert_eq!(cache.read_draft("capture-1").unwrap().unwrap(),b"damaged legacy draft");
+        assert!(thumbnail_at(&cache,"../original").is_err());
+    }
 }
 
 pub fn library_snapshot(app:&tauri::AppHandle,id:&str)->Result<(String,ImagePayload,Option<serde_json::Value>),NativeError>{
  let state=app.state::<LocalStore>();let _lock=state.0.lock().map_err(|_|fail())?;let cache=open(&root(app)?)?;let cached=cache.read(id).map_err(|_|fail())?;let draft=draft_at(&cache,id,&cached.png_bytes)?;let raster=Raster::decode(&cached.png_bytes).map_err(|_|fail())?;let(width,height)=raster.dimensions();let image=ImagePayload{png_base64:STANDARD.encode(&cached.png_bytes),width,height,byte_size:cached.png_bytes.len(),display_scale:None};Ok((cached.metadata.name,image,draft))
+}
+
+fn thumbnail_at(cache:&LocalCache,id:&str)->Result<ImagePayload,NativeError>{
+ let cached=cache.read(id).map_err(|_|fail())?;
+ let raster=Raster::decode(&cached.png_bytes).map_err(|_|fail())?;
+ crate::imaging::payload(raster.resize(128,96).map_err(|_|fail())?)
+}
+pub fn library_thumbnail(app:&tauri::AppHandle,id:&str)->Result<ImagePayload,NativeError>{
+ let state=app.state::<LocalStore>();let _lock=state.0.lock().map_err(|_|fail())?;
+ thumbnail_at(&open(&root(app)?)?,id)
 }
 
 #[derive(Deserialize)]#[serde(rename_all="camelCase",deny_unknown_fields)]
@@ -156,12 +196,11 @@ fn validate_draft(value:&serde_json::Value,width:u32,height:u32)->Result<(),Nati
 #[tauri::command]pub async fn local_cache_save_draft(request:DraftRequest,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<Entry,NativeError>{
  validate_window_label(window.label())?;tauri::async_runtime::spawn_blocking(move||{
  let store=app.state::<LocalStore>();let _lock=store.0.lock().map_err(|_|fail())?;let cache=open(&root(&app)?)?;
- let existing=cache.list_valid().map_err(|_|fail())?.into_iter().find(|row|row.id==request.id);
- let created=existing.as_ref().map(|row|row.created_at).unwrap_or(SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_|fail())?.as_secs());
  // Validate and stage one PNG/metadata/draft transaction before replacing any live file.
  let result=if let Some(ref png)=request.png_base64{
-  let raster=decode_input(png)?;let(w,h)=raster.dimensions();validate_draft(&request.draft,w,h)?;
-  let png=raster.encode(ExportFormat::Png).map_err(|_|fail())?;
+  let existing=cache.list_valid().map_err(|_|fail())?.into_iter().find(|row|row.id==request.id);
+  let created=existing.as_ref().map(|row|row.created_at).unwrap_or(SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_|fail())?.as_secs());
+  let(png,w,h)=validated_png(png)?;validate_draft(&request.draft,w,h)?;
   let bytes=serde_json::to_vec(&serde_json::json!({"imageChecksum":checksum(&png),"draft":request.draft})).map_err(|_|fail())?;
   let metadata=cache.store_document(&request.id,&request.name,&png,Some(&bytes),created).map_err(|_|fail())?;entry(metadata,w,h)
  }else{

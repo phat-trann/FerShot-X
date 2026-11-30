@@ -83,13 +83,17 @@ pub struct ProcessRequest {
     resize: Option<Resize>,
 }
 
-pub(crate) fn decode_input(text: &str) -> Result<Raster, NativeError> {
+pub(crate) fn decode_input_bytes(text: &str) -> Result<Vec<u8>, NativeError> {
     if text.len() > MAX_INPUT_BYTES.div_ceil(3) * 4 {
         return Err(NativeError::new("input_limit", "Image input is too large."));
     }
-    let bytes = STANDARD
+    STANDARD
         .decode(text)
-        .map_err(|_| NativeError::new("invalid_input", "Image payload is not valid base64."))?;
+        .map_err(|_| NativeError::new("invalid_input", "Image payload is not valid base64."))
+}
+
+pub(crate) fn decode_input(text: &str) -> Result<Raster, NativeError> {
+    let bytes = decode_input_bytes(text)?;
     Raster::decode(&bytes).map_err(|error| NativeError::new("invalid_image", error.to_string()))
 }
 

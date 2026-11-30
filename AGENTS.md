@@ -1,5 +1,13 @@
 # Agent instructions
 
+## C190 user-authorized 1.6.1 publication (2026-11-30)
+
+User accepts C189 and explicitly requests commit/push. Publish its performance and race corrections as synchronized 1.6.1 through normal main push. Verify the accepted source snapshots, synchronize product metadata and release notes, and check version-dependent updater cases and release tooling. Preserve the existing Apple Silicon signing/updater workflow, identities, credentials, permissions, user media and historical releases. No local app bundle or live OS/server actions. Finish after confirmed push without waiting for CI publication. Installed acceptance remains separate from the historical 100% MVP ledger.
+
+## C189 source review and performance corrections (2026-11-30)
+
+Review renderer, native storage/capture/recording/FTP/update boundaries and release tooling. Reuse immutable PNG bytes across native imports, metadata-only handoffs, rendered output and preview-cache readers. Keep changed-image rasterization and pixel/byte limits. Decode Local/FTP thumbnails once, avoid unused draft metadata scans, and construct scrolling output directly from bounded RGBA pixels. Deduplicate pending media play requests and reject stale playback completions and initial updater snapshots. Validate with generated/injected cases and native compilation only. Keep originals, drafts, credentials, signing and historical evidence intact. Keep version 1.6.0 and defer commit/push until user acceptance. Installed performance and macOS behavior remain separate from the historical 100% MVP ledger.
+
 ## C188 area capture to Library Live Text (2026-11-30)
 
 Restore Copy Text in tray and native menus and the existing ocr-capture hotkey action. Capture a user-selected area using native capture, persist the image in Local, then select it in Library and enable Live Text. Keep the ordinary Edit capture and immediate FTP paths separate. Carry a bounded pending Library request through listener setup and collection refresh. Use generated or injected checks only. Publish as synchronized 1.6.0 through main and finish after confirmed push.

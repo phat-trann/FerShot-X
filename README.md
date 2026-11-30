@@ -1,4 +1,4 @@
-# FerShot X 1.6.0
+# FerShot X 1.6.1
 
 Capture, annotate and share screenshots or screen recordings from your Mac’s menu bar. Keep editable Local drafts or upload to your own FTP server and copy a ready-to-share link.
 
@@ -46,7 +46,7 @@ Video Edit uses a layered timeline for video, audio, cursor, clicks, highlights,
 
 Local history retains the original recording and editable draft for 30 days (up to 200 recordings and a 5 GiB original-video budget). Recording is bounded to 30 minutes, 1080p/30fps and approximately 1 GiB. Completed FTP jobs retain a thumbnail; HTTPS video previews use a bounded temporary disk cache and existing HTTP credentials. Remote video edits start from the published MP4: local cursor metadata and separate effect layers are not uploaded.
 
-This candidate is not yet published. Real screen/audio capture and installed permissions require the [video acceptance checklist](docs/releases/video-manual-acceptance.md).
+Use the [video acceptance checklist](docs/releases/video-manual-acceptance.md) to verify real screen/audio capture and installed permissions on your Mac.
 
 ## FTP uploading
 
@@ -114,4 +114,4 @@ No placeholder screenshots are displayed until these files are supplied.
 
 ## Development and release notes
 
-See [development instructions](docs/DEVELOPMENT.md), [1.5.0 release notes](docs/releases/1.5.0.md) and [updater configuration](docs/releases/UPDATES.md). UI conventions are documented in the [interface system](docs/design/INTERFACE.md). Third-party notices are in [docs/third-party](docs/third-party).
+See [development instructions](docs/DEVELOPMENT.md), [1.6.1 release notes](docs/releases/1.6.1.md) and [updater configuration](docs/releases/UPDATES.md). UI conventions are documented in the [interface system](docs/design/INTERFACE.md). Third-party notices are in [docs/third-party](docs/third-party).

@@ -50,7 +50,7 @@ mod input{
  }
  impl Drop for Pointer{fn drop(&mut self){if let Some(last)=self.last{if location().is_ok_and(|p|near(p,last)){let _=move_to(self.original);}}}}
 }
-fn raster(width:u32,height:u32,rgba:Vec<u8>)->Result<fershot_image_core::Raster,NativeError>{let image=image::RgbaImage::from_raw(width,height,rgba).ok_or_else(||fail("Invalid scroll pixels."))?;let mut out=std::io::Cursor::new(Vec::new());image::DynamicImage::ImageRgba8(image).write_to(&mut out,image::ImageFormat::Png).map_err(|_|fail("Scrolling output could not be encoded."))?;fershot_image_core::Raster::decode(&out.into_inner()).map_err(|_|fail("Scrolling output exceeds the image limits."))}
+fn raster(width:u32,height:u32,rgba:Vec<u8>)->Result<fershot_image_core::Raster,NativeError>{fershot_image_core::Raster::from_rgba(width,height,rgba).map_err(|_|fail("Scrolling output exceeds the image limits."))}
 fn unchanged(a:&ScrollFrame,b:&ScrollFrame)->bool{a.width==b.width&&a.height==b.height&&a.rgba==b.rgba}
 fn capture_step<T>(stop:&AtomicBool,operation:impl FnOnce()->Result<T,NativeError>)->Result<Option<T>,NativeError>{
  if stop.load(Ordering::SeqCst){return Ok(None)}

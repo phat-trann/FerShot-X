@@ -5,6 +5,7 @@ import { safeExportName } from "../features/export/names";
 import { MAX_NATIVE_BYTES } from "./image-limits";
 import { renderAdvancedWorkbenchToPngBlob, type AdvancedEditorItem } from "../features/editor/advanced-workbench";
 import { assertImageDimensions } from "./image-limits";
+import {inheritPngSource,retainPngSource} from "./png-source";
 
 export async function renderAnnotatedDocument(document: ImageDocument, annotations: readonly Annotation[]): Promise<ImageDocument> {
   for (const annotation of annotations) {
@@ -15,14 +16,14 @@ export async function renderAnnotatedDocument(document: ImageDocument, annotatio
   const blob = await renderAnnotationsToPngBlob({ source: document.src, width: document.width,
     height: document.height, annotations: annotations.filter((annotation) => annotation.style.opacity !== 0) });
   if (blob.size > MAX_NATIVE_BYTES) throw new RangeError("The annotated image is too large to process.");
-  return { ...document, id: crypto.randomUUID(), name: safeExportName(`${document.name.replace(/\.[^.]+$/, "")}-merged`, "png", 60),
-    src: URL.createObjectURL(blob), mimeType: "image/png", byteSize: blob.size };
+  return retainPngSource({ ...document, id: crypto.randomUUID(), name: safeExportName(`${document.name.replace(/\.[^.]+$/, "")}-merged`, "png", 60),
+    src: URL.createObjectURL(blob), mimeType: "image/png", byteSize: blob.size },blob);
 }
 
 export async function withAnnotations<T>(document: ImageDocument, annotations: readonly Annotation[], use: (image: ImageDocument) => Promise<T>): Promise<T> {
   if (!annotations.length) return use(document);
   const rendered = await renderAnnotatedDocument(document, annotations);
-  try { return await use({ ...rendered, id: document.id, name: document.name }); }
+  try { return await use(inheritPngSource(rendered,{ ...rendered, id: document.id, name: document.name })); }
   finally { URL.revokeObjectURL(rendered.src); }
 }
 
@@ -35,13 +36,13 @@ export async function renderWorkspaceDocument(document: ImageDocument, annotatio
     if (source.naturalWidth !== document.width || source.naturalHeight !== document.height) throw new Error("Editor image dimensions changed.");
     const blob = await renderAdvancedWorkbenchToPngBlob({ source, width: document.width, height: document.height, items: advanced });
     if (!blob.size || blob.size > MAX_NATIVE_BYTES) throw new RangeError("The edited image is too large to process.");
-    return { ...document, id: crypto.randomUUID(), name: safeExportName(`${document.name.replace(/\.[^.]+$/, "")}-merged`, "png", 60), src: URL.createObjectURL(blob), mimeType: "image/png", byteSize: blob.size };
+    return retainPngSource({ ...document, id: crypto.randomUUID(), name: safeExportName(`${document.name.replace(/\.[^.]+$/, "")}-merged`, "png", 60), src: URL.createObjectURL(blob), mimeType: "image/png", byteSize: blob.size },blob);
   } finally { if (base !== document) URL.revokeObjectURL(base.src); }
 }
 
 export async function withWorkspaceAnnotations<T>(document: ImageDocument, annotations: readonly Annotation[], advanced: readonly AdvancedEditorItem[], use: (image: ImageDocument) => Promise<T>): Promise<T> {
   if (!annotations.length && !advanced.length) return use(document);
   const rendered = await renderWorkspaceDocument(document, annotations, advanced);
-  try { return await use({ ...rendered, id: document.id, name: document.name }); }
+  try { return await use(inheritPngSource(rendered,{ ...rendered, id: document.id, name: document.name })); }
   finally { URL.revokeObjectURL(rendered.src); }
 }

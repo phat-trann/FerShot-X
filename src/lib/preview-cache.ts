@@ -1,4 +1,5 @@
 import type { ImageDocument } from "../contracts/media";
+import {retainPngSource} from "../platform/png-source";
 
 type Cached = { image: ImageDocument; blob: Blob; weight: number; expires: number };
 /** Window-local LRU of encoded pixels. Each reader owns a separate, disposable URL. */
@@ -7,7 +8,7 @@ export function createPreviewCache({ maxEntries = 8, maxBytes = 64 * 1024 * 1024
   const pending = new Map<string, Promise<Cached>>();
   let bytes = 0;
   const remove = (key: string) => { const entry = entries.get(key); if (entry) bytes -= entry.weight; entries.delete(key); };
-  const copy = (entry: Cached): ImageDocument => ({ ...entry.image, src: URL.createObjectURL(entry.blob) });
+  const copy = (entry: Cached): ImageDocument => retainPngSource({ ...entry.image, src: URL.createObjectURL(entry.blob) },entry.blob);
   function get(key: string) {
     const entry = entries.get(key);
     if (!entry) return null;

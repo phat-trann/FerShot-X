@@ -6036,6 +6036,26 @@
       "shared_claim": "root-wiring",
       "owned_paths": "Native menus and shortcut dispatch, Local Library handoff, renderer capture and auto Live Text selection, regressions and 1.6.0 metadata",
       "inputs": "User requests area text capture that opens Library with the captured image selected and recognition enabled"
+    },
+    {
+      "id": "C189",
+      "agent": "codex",
+      "title": "Review source and optimize PNG, Library, playback and update state",
+      "state": "READY",
+      "work_kind": "integration",
+      "shared_claim": "root-wiring",
+      "owned_paths": "PNG source ownership, native image/cache/FTP pipelines, playback/updater race fixes, generated regressions and review report",
+      "inputs": "User requests repository-wide source review, issue correction and performance optimization"
+    },
+    {
+      "id": "C190",
+      "agent": "codex",
+      "title": "Publish accepted performance and reliability fixes as 1.6.1",
+      "state": "READY",
+      "work_kind": "integration",
+      "shared_claim": "root-wiring",
+      "owned_paths": "C189 accepted source, synchronized product metadata, release notes and normal main commit/push",
+      "inputs": "User explicitly requests committing and pushing completed C189 changes"
     }
   ],
   "allocation": "Codex sole active client; external Antigravity and Copilot inactive; preserve historical authorship.",
@@ -6224,7 +6244,9 @@
       "C178",
       "C179",
       "C180",
-      "C182"
+      "C182",
+      "C189",
+      "C190"
     ],
     "copilot": []
   },

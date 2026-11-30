@@ -1,5 +1,6 @@
 import { parseLocalDraft,type LocalDraft } from "../contracts/local-draft";
 import { recordDiagnostic } from "./diagnostics";
+import {inheritPngSource} from "./png-source";
 import {isTauri} from "@tauri-apps/api/core";
 import {invoke} from "./ipc";
 import { rasterizeDocument, documentFromPayload, type ImagePayload } from "./native";
@@ -11,7 +12,7 @@ type LibraryPayload={name:string;image:ImagePayload;localId?:string;draft?:Local
 export async function readLibraryImage(kind:LibraryKind,id:string){const value=await call<LibraryPayload>("library_image",{kind,id});const base=documentFromPayload(value.image,value.name);if(!value.draft)return base;try{const draft=parseLocalDraft(value.draft,base.width,base.height);if(!draft.annotations.length&&!draft.advanced.length)return base;const {renderWorkspaceDocument}=await import("./annotations");const rendered=await renderWorkspaceDocument(base,draft.annotations,draft.advanced);URL.revokeObjectURL(base.src);return rendered;}catch(error){URL.revokeObjectURL(base.src);throw error;}}
 export async function readLibraryThumbnail(kind:LibraryKind,id:string){return documentFromPayload(await call<ImagePayload>("library_thumbnail",{kind,id}),"Thumbnail");}
 export const editLibraryImage=(kind:LibraryKind,id:string,requestId?:string)=>call<void>("edit_library_image",{kind,id,...(requestId?{requestId}:{})});
-export async function takeEditorImage(){if(!isTauri())return null;const value=await call<LibraryPayload|null>("take_editor_image");if(!value)return null;const image=documentFromPayload(value.image,value.name);try{return {...image,localId:value.localId,libraryRequestId:value.requestId,draft:value.draft?parseLocalDraft(value.draft,image.width,image.height):undefined};}catch(error){URL.revokeObjectURL(image.src);recordDiagnostic("image","failed","invalid_input",{operation:"take_editor_image"});throw error;}}
+export async function takeEditorImage(){if(!isTauri())return null;const value=await call<LibraryPayload|null>("take_editor_image");if(!value)return null;const image=documentFromPayload(value.image,value.name);try{return inheritPngSource(image,{...image,localId:value.localId,libraryRequestId:value.requestId,draft:value.draft?parseLocalDraft(value.draft,image.width,image.height):undefined});}catch(error){URL.revokeObjectURL(image.src);recordDiagnostic("image","failed","invalid_input",{operation:"take_editor_image"});throw error;}}
 export async function showEditor(requestId?:string){if(isTauri())await call<void>("show_editor",requestId?{requestId}:undefined);window.dispatchEvent(new Event("fershot-editor-presented"));}
 export async function showLibrary(){if(isTauri())await call<void>("show_library");else window.open("?library","fershot-library");}
 export async function listenLibrary(event:string,handler:(payload:unknown)=>void){if(!isTauri())return()=>{};const {listen}=await import("@tauri-apps/api/event");return listen(event,message=>handler(message.payload));}

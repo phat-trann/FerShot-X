@@ -12,6 +12,7 @@ import { assertImageDimensions, MAX_NATIVE_BYTES } from "./image-limits";
 import type { CaptureArea, DisplayGeometry } from "../features/capture-session";
 import type { PixelEffectRequest } from "../features/effects-panel";
 import { importImage } from "./import-image";
+import {readPngSource,retainPngSource} from "./png-source";
 export { MAX_NATIVE_BYTES } from "./image-limits";
 export interface AppInfo { name: string; version: string; platform: string }
 export async function readAppInfo(): Promise<AppInfo | null> {
@@ -144,8 +145,6 @@ async function nativeCall<T>(command: string, args: Record<string, unknown>): Pr
     throw new NativeOperationError("native_failed", typeof error === "string" ? error : "The image operation failed.");
   }
 }
-const nativePngs = new WeakMap<ImageDocument, Blob>();
-
 export function documentFromPayload(payload: ImagePayload, name: string): ImageDocument {
   if (typeof payload !== "object" || payload === null) throw new NativeOperationError("invalid_payload", "The desktop app returned no image metadata.");
   assertImageDimensions(payload.width, payload.height);
@@ -166,24 +165,19 @@ export function documentFromPayload(payload: ImagePayload, name: string): ImageD
   const png = new Blob([bytes], { type: "image/png" });
   const document = { id: crypto.randomUUID(), name, width: payload.width, height: payload.height,
     mimeType: "image/png", byteSize: bytes.length, src: URL.createObjectURL(png) };
-  nativePngs.set(document, png);
-  return document;
+  return retainPngSource(document,png);
 }
 
 export function originalPngForHistory(document: ImageDocument): Promise<string> {
-  const png = nativePngs.get(document);
-  if (!png) return rasterizeDocument(document);
-  // Local History can persist native PNGs even while a hidden editor delays decoding.
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve((reader.result as string).slice("data:image/png;base64,".length));
-    reader.onerror = reader.onabort = () => reject(new NativeOperationError("invalid_image", "The original PNG could not be read."));
-    reader.readAsDataURL(png);
-  });
+  return rasterizeDocument(document);
 }
 
 export async function rasterizeDocument(document: ImageDocument): Promise<string> {
   assertImageDimensions(document.width, document.height);
+  const original=readPngSource(document);
+  // Immutable PNG snapshots need no second decode, canvas allocation or PNG encode.
+  // Unknown or changed image sources still use the raster path.
+  if(original)return original.catch(()=>{throw new NativeOperationError("invalid_image","The original PNG could not be read.");});
   const image = new Image();
   image.src = document.src;
   await image.decode();
@@ -194,13 +188,15 @@ export async function rasterizeDocument(document: ImageDocument): Promise<string
   canvas.width = document.width; canvas.height = document.height;
   const context = canvas.getContext("2d");
   if (!context) throw new NativeOperationError("canvas_unavailable", "Image rendering is unavailable.");
-  context.drawImage(image, 0, 0);
-  const result = canvas.toDataURL("image/png");
-  const prefix = "data:image/png;base64,";
-  if (!result.startsWith(prefix) || result.length - prefix.length > MAX_BASE64_LENGTH) {
-    throw new NativeOperationError("image_limit", "The rendered image is too large to process.");
-  }
-  return result.slice(prefix.length);
+  try {
+    context.drawImage(image, 0, 0);
+    const result = canvas.toDataURL("image/png");
+    const prefix = "data:image/png;base64,";
+    if (!result.startsWith(prefix) || result.length - prefix.length > MAX_BASE64_LENGTH) {
+      throw new NativeOperationError("image_limit", "The rendered image is too large to process.");
+    }
+    return result.slice(prefix.length);
+  } finally {canvas.width=0;canvas.height=0;}
 }
 
 export async function captureImage(mode: CaptureMode): Promise<ImageDocument> {

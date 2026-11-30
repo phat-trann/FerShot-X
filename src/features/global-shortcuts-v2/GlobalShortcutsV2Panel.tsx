@@ -13,6 +13,7 @@ export const SHORTCUT_ROWS = [
   ["capture-window", "Any window screenshot"],
   ["capture-active-window", "Active window screenshot"],
   ["capture-scrolling", "Scrolling screenshot"],
+  ["ocr-capture", "Copy Text"],
   ["show-workspace", "Show FerShot X"],
   ["record-screen", "Fullscreen recording"],
   ["record-area", "Area recording"],

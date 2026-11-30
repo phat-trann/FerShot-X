@@ -18,7 +18,7 @@ import { mapItem } from "./features/editor/konva/model";
 import {captureScrollResult} from "./platform/native";
 import {Copy,Save,CloudUpload,Undo2,X} from "lucide-react";
 import { fitEditorWindow } from "./platform/library";
-import { takeEditorImage,showEditor,listenLibrary } from "./platform/library";
+import { takeEditorImage,showEditor,listenLibrary,previewCapturedText } from "./platform/library";
 import { Button } from "./components/ui/button";
 import { FtpFailurePanel } from "./features/ftp-failure/FtpFailurePanel";
 import { useLocalHistory } from "./Workspace.local-cache";
@@ -295,7 +295,7 @@ export default function Workspace() {
   }
 
   globalAction.current = (action, fromMenu = false) => {
-    if(recordingBusy.current&&typeof action==="string"&&(action.startsWith("capture-")||action==="record-screen"||action==="record-area"))return;
+    if(recordingBusy.current&&typeof action==="string"&&(action.startsWith("capture-")||action==="ocr-capture"||action==="record-screen"||action==="record-area"))return;
     if(action==="record-screen"||action==="record-area"){if(busyRef.current||scrollActive)return;void operate(async()=>{recordingBusy.current=true;window.dispatchEvent(new Event("fershot-capture-starting"));try{await startRecording(action==="record-area"?"area":"fullscreen");}catch(error){recordingBusy.current=false;window.dispatchEvent(new Event("fershot-editor-presented"));throw error;}},true);return;}
     if(videoDocument&&videoActions.current&&typeof action==="string"&&["image-copy","image-save","image-upload"].includes(action)){if(action==="image-copy")videoActions.current.copy();else if(action==="image-save")videoActions.current.save();else videoActions.current.upload();return;}
 
@@ -304,6 +304,21 @@ export default function Workspace() {
     const focused = document.activeElement;
     if (busyRef.current || document.querySelector('[aria-modal="true"]') || scrollActive || (!fromMenu && document.hasFocus() && focused instanceof HTMLElement && (focused.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(focused.tagName)))) return;
     if (action === "capture-fullscreen") capture("fullscreen");
+    else if(action==="ocr-capture"){
+      void operate(async()=>{
+        clearPresentation();
+        const captured=(await captureImageWithScale("area",true)).image;
+        try{
+          localHistory.activate(captured);
+          await localHistory.remember(captured);
+          await previewCapturedText(captured.id);
+          setHasRepeatArea(await readRepeatAreaAvailable().catch(()=>false));
+        } finally {
+          localHistory.release(captured);
+          URL.revokeObjectURL(captured.src);
+        }
+      },true);
+    }
     else if (action === "capture-area") capture("area");
     else if (action === "capture-window") capture("window");
     else if (action === "capture-active-window") captureActive();

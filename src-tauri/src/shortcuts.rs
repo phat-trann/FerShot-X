@@ -34,7 +34,7 @@ pub fn load_saved_at(path: &std::path::Path) -> Result<ShortcutStatus, NativeErr
         let mut full = empty();
         for (k, v) in saved.bindings {
             if ACTIONS.contains(&k.as_str()) {
-                full.insert(k.clone(), if k == "ocr-capture" { None } else { v });
+                full.insert(k, v);
             }
         }
         parse(&full)?;
@@ -60,7 +60,6 @@ fn parse(input: &Bindings) -> Result<Vec<(String, Shortcut)>, NativeError> {
     let mut ids = BTreeSet::new(); let mut parsed = Vec::new();
     for (action, raw) in input {
         let Some(raw) = raw else { continue; };
-        if action == "ocr-capture" { return Err(NativeError::new("unsupported_action", "Text recognition has been removed.")); }
         if raw.is_empty() || raw.len() > 128 { return Err(NativeError::new("invalid_shortcut", "Shortcut exceeds bounds.")); }
         let shortcut = Shortcut::from_str(raw).map_err(|error| NativeError::new("invalid_shortcut", error.to_string()))?;
         if !shortcut.mods.intersects(Modifiers::SUPER | Modifiers::CONTROL | Modifiers::ALT)

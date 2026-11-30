@@ -22,7 +22,7 @@ fn reserve(store:&RecordingStore,jobs:&NativeJobs)->Result<(RecordingLease,mpsc:
  Ok((RecordingLease{active:store.active.clone(),_job:job},rx))
 }
 pub fn ensure_idle(app:&tauri::AppHandle)->Result<(),NativeError>{if active(app){Err(NativeError::new("busy","Finish the current recording before capturing again."))}else{Ok(())}}
-pub fn capture_action(action:&str)->bool{action.starts_with("capture-")&&!matches!(action,"capture-instant-upload"|"capture-upload-setting-failed")||matches!(action,"record-screen"|"record-area")}
+pub fn capture_action(action:&str)->bool{action.starts_with("capture-")&&!matches!(action,"capture-instant-upload"|"capture-upload-setting-failed")||matches!(action,"record-screen"|"record-area"|"ocr-capture")}
 #[derive(Clone,serde::Serialize)]#[serde(rename_all="camelCase")]pub struct VideoOpen{pub id:String,pub request_id:Option<String>,pub upload_immediately:bool}
 fn queue_open(app:&tauri::AppHandle,id:String,request_id:Option<String>)->Result<(),NativeError>{queue_delivery(app,id,request_id,false)?;let _=app.emit_to("main","fershot-video-open",());Ok(())}
 fn queue_delivery(app:&tauri::AppHandle,id:String,request_id:Option<String>,upload_immediately:bool)->Result<(),NativeError>{let state=app.state::<RecordingStore>();let mut pending=state.pending.lock().map_err(|_|failed())?;if pending.len()>=4{return Err(NativeError::new("busy","Finish opening the pending videos first."))}pending.push_back(VideoOpen{id,request_id,upload_immediately});Ok(())}

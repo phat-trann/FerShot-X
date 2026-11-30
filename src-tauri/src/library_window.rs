@@ -4,6 +4,23 @@ use std::{collections::VecDeque,sync::Mutex};
 use tauri::{Manager,Emitter};
 pub const LABEL:&str="library";
 #[derive(Default)]pub struct EditorInbox(pub Mutex<VecDeque<LibraryImage>>);
+#[derive(Default)]pub struct TextCaptureInbox(pub Mutex<Option<String>>);
+
+#[tauri::command]
+pub async fn preview_captured_text(id:String,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<(),NativeError>{
+ crate::imaging::validate_window_label(window.label())?;
+ tauri::async_runtime::spawn_blocking(move||{
+  crate::local_cache::library_snapshot(&app,&id)?;
+  *app.state::<TextCaptureInbox>().0.lock().map_err(|_|NativeError::new("busy","Library is busy."))?=Some(id);
+  let _=app.emit_to(LABEL,"fershot-text-captured",());
+  show(&app,LABEL)
+ }).await.map_err(|_|NativeError::new("worker_failed","Opening Library stopped."))?
+}
+#[tauri::command]
+pub fn take_text_capture(window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<Option<String>,NativeError>{
+ require_library(window.label())?;
+ Ok(app.state::<TextCaptureInbox>().0.lock().map_err(|_|NativeError::new("busy","Library is busy."))?.take())
+}
 #[derive(Clone,Copy,Deserialize)]#[serde(rename_all="lowercase")]pub enum Kind{Local,Ftp}
 #[derive(Serialize)]#[serde(rename_all="camelCase")]pub struct LibraryImage{pub name:String,pub image:ImagePayload,pub local_id:Option<String>,pub draft:Option<serde_json::Value>,#[serde(skip_serializing_if="Option::is_none")]pub request_id:Option<String>}
 pub fn validate_reader(label:&str)->Result<(),NativeError>{if matches!(label,"main"|"library"){Ok(())}else{Err(NativeError::new("forbidden_window","This operation belongs to Edit or Library."))}}

@@ -42,6 +42,7 @@ pub fn run() {
         .manage(updates::UpdateStore::default())
         .manage(automatic_capture::StopState::default())
         .manage(library_window::EditorInbox::default())
+        .manage(library_window::TextCaptureInbox::default())
         .manage(diagnostics::DiagnosticStore::default())
         .manage(area_capture::AreaStore::default())
         .manage(ftp::FtpStore::default())
@@ -90,6 +91,8 @@ pub fn run() {
             scroll_preferences::save_scroll_preferences,
             library_window::fit_editor_window,
             library_window::show_library,
+            library_window::preview_captured_text,
+            library_window::take_text_capture,
             library_window::show_editor,
             live_text::live_text_supported,live_text::live_text_open,live_text::live_text_layout,live_text::live_text_close,
             recording::cursor::read_recording_cursor,

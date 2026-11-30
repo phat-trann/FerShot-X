@@ -6026,6 +6026,16 @@
       "shared_claim": "root-wiring",
       "owned_paths": "AppKit guide geometry and ownership, ScreenCaptureKit filter, diagnostics, 1.5.3 metadata and acceptance notes",
       "inputs": "User asks to fix the area dimming bug instead of removing the visual guide"
+    },
+    {
+      "id": "C188",
+      "agent": "codex",
+      "title": "Restore Copy Text area capture into Library Live Text",
+      "state": "READY",
+      "work_kind": "integration",
+      "shared_claim": "root-wiring",
+      "owned_paths": "Native menus and shortcut dispatch, Local Library handoff, renderer capture and auto Live Text selection, regressions and 1.6.0 metadata",
+      "inputs": "User requests area text capture that opens Library with the captured image selected and recognition enabled"
     }
   ],
   "allocation": "Codex sole active client; external Antigravity and Copilot inactive; preserve historical authorship.",

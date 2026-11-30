@@ -4,6 +4,8 @@ import {isTauri} from "@tauri-apps/api/core";
 import {invoke} from "./ipc";
 import { rasterizeDocument, documentFromPayload, type ImagePayload } from "./native";
 export type LibraryKind="local"|"ftp";
+export const previewCapturedText=(id:string)=>call<void>("preview_captured_text",{id});
+export const takeTextCapture=()=>call<string|null>("take_text_capture");
 async function call<T>(command:string,args?:Record<string,unknown>):Promise<T>{if(!isTauri())throw new Error("Library images are available in the desktop app.");const started=performance.now();try{return await invoke<T>(command,args);}catch(error){recordDiagnostic(args?.kind==="ftp"?"ftp":"image","failed",error&&typeof error==="object"&&"code"in error?error.code:"other",{operation:command,durationMs:performance.now()-started});throw new Error(error&&typeof error==="object"&&"message"in error?String(error.message):"Library operation failed. Refresh and retry.");}}
 type LibraryPayload={name:string;image:ImagePayload;localId?:string;draft?:LocalDraft;requestId?:string};
 export async function readLibraryImage(kind:LibraryKind,id:string){const value=await call<LibraryPayload>("library_image",{kind,id});const base=documentFromPayload(value.image,value.name);if(!value.draft)return base;try{const draft=parseLocalDraft(value.draft,base.width,base.height);if(!draft.annotations.length&&!draft.advanced.length)return base;const {renderWorkspaceDocument}=await import("./annotations");const rendered=await renderWorkspaceDocument(base,draft.annotations,draft.advanced);URL.revokeObjectURL(base.src);return rendered;}catch(error){URL.revokeObjectURL(base.src);throw error;}}

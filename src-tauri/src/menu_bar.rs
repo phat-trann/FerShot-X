@@ -7,7 +7,7 @@ const ID: &str = "fershot-menu-bar";
 #[derive(Default)]
 pub struct MenuBarState { recording:Mutex<Option<IconMenuItem<tauri::Wry>>>,recording_area:Mutex<Option<IconMenuItem<tauri::Wry>>>,shortcuts:Mutex<BTreeMap<String,(String,IconMenuItem<tauri::Wry>)>>, startup: Mutex<Option<IconMenuItem<tauri::Wry>>>, capture_upload:Mutex<Option<IconMenuItem<tauri::Wry>>>, repeat: Mutex<Option<IconMenuItem<tauri::Wry>>>, repeat_available: AtomicBool }
 pub const CAPTURE_ITEMS: &[(&str, &str)] = &[
-    ("capture-fullscreen", "Capture Screen"), ("capture-area", "Capture Area"), ("capture-scrolling", "Scrolling Capture"),
+    ("capture-fullscreen", "Capture Screen"), ("capture-area", "Capture Area"), ("capture-scrolling", "Scrolling Capture"), ("ocr-capture", "Copy Text"),
 ];
 pub const MORE_ITEMS: &[(&str, &str)] = &[
     ("capture-repeat-region", "Repeat Area Capture"), ("capture-active-window", "Capture Active Window"), ("capture-window", "Capture Any Window"),
@@ -29,7 +29,7 @@ pub fn update_repeat_availability(app: &tauri::AppHandle, available: bool) {
 fn lucide_icon(name:&str)->tauri::image::Image<'static>{let bytes:&[u8]=match name{
  "monitor-play"=>include_bytes!("../icons/menu/monitor-play.png"),"monitor-stop"=>include_bytes!("../icons/menu/monitor-stop.png"),
  "cloud-sync"=>include_bytes!("../icons/menu/cloud-sync.png"),"monitor-cog"=>include_bytes!("../icons/menu/monitor-cog.png"),"square-library"=>include_bytes!("../icons/menu/square-library.png"),"monitor"=>include_bytes!("../icons/menu/monitor.png"),"scan-square"=>include_bytes!("../icons/menu/scan-square.png"),"gallery-vertical"=>include_bytes!("../icons/menu/gallery-vertical.png"),"app-window-mac"=>include_bytes!("../icons/menu/app-window-mac.png"),"folder-open"=>include_bytes!("../icons/menu/folder-open.png"),"clipboard-list"=>include_bytes!("../icons/menu/clipboard-list.png"),"cog"=>include_bytes!("../icons/menu/cog.png"),"circle-power"=>include_bytes!("../icons/menu/circle-power.png"),"cloud-upload"=>include_bytes!("../icons/menu/cloud-upload.png"),_=>include_bytes!("../icons/menu/ellipsis.png")};let image=image::load_from_memory(bytes).expect("Bundled Lucide icon").to_rgba8();let(w,h)=image.dimensions();tauri::image::Image::new_owned(image.into_raw(),w,h)}
-fn icon_for(id:&str)->&str{match id{"check-updates"=>"cloud-sync","launch-startup"=>"monitor-cog","show-workspace"=>"square-library","record-screen"=>"monitor-play","record-area"|"record-stop"=>"monitor-stop","capture-fullscreen"=>"monitor","capture-area"|"capture-repeat-region"=>"scan-square","capture-scrolling"=>"gallery-vertical","capture-active-window"|"capture-window"=>"app-window-mac","open-file"=>"folder-open","open-clipboard"=>"clipboard-list","capture-instant-upload"=>"cloud-upload",_=>"ellipsis"}}
+fn icon_for(id:&str)->&str{match id{"check-updates"=>"cloud-sync","launch-startup"=>"monitor-cog","show-workspace"=>"square-library","record-screen"=>"monitor-play","record-area"|"record-stop"=>"monitor-stop","capture-fullscreen"=>"monitor","capture-area"|"capture-repeat-region"|"ocr-capture"=>"scan-square","capture-scrolling"=>"gallery-vertical","capture-active-window"|"capture-window"=>"app-window-mac","open-file"=>"folder-open","open-clipboard"=>"clipboard-list","capture-instant-upload"=>"cloud-upload",_=>"ellipsis"}}
 fn recording_item_enabled(id:&str,active:bool,repeat_available:bool)->bool{if id=="record-stop"{active}else if id=="capture-repeat-region"{!active&&repeat_available}else{!active}}
 pub fn update_recording(app:&tauri::AppHandle,phase:&str,_elapsed_ms:u64){
  let active=matches!(phase,"starting"|"recording"|"stopping");
@@ -43,7 +43,7 @@ pub fn build(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::new(app)?;
     let bindings=crate::shortcuts::menu_bindings(app);
     let item = |id:&str,title:&str| -> tauri::Result<IconMenuItem<tauri::Wry>> {let entry=IconMenuItem::with_id(app,id,title,true,Some(lucide_icon(icon_for(id))),bindings.get(id).and_then(|v|v.as_deref()))?;
-      if id=="show-workspace"||id.starts_with("capture-")||id.starts_with("record-"){if let Ok(mut items)=app.state::<MenuBarState>().shortcuts.lock(){items.insert(id.into(),(title.into(),entry.clone()));}}Ok(entry)};
+      if id=="show-workspace"||id=="ocr-capture"||id.starts_with("capture-")||id.starts_with("record-"){if let Ok(mut items)=app.state::<MenuBarState>().shortcuts.lock(){items.insert(id.into(),(title.into(),entry.clone()));}}Ok(entry)};
     menu.append(&item("show-workspace", "Library")?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     for (id,title) in CAPTURE_ITEMS { menu.append(&item(*id,*title)?)?; }
@@ -97,9 +97,10 @@ pub async fn set_menu_bar_icon(enabled: bool, window: tauri::WebviewWindow, app:
 #[cfg(test)]
 mod tests {
     #[test] fn quick_menu_contains_only_implemented_capture_routes() {
-        assert_eq!(super::CAPTURE_ITEMS.iter().map(|x|x.0).collect::<Vec<_>>(),vec!["capture-fullscreen","capture-area","capture-scrolling"]);
+        assert_eq!(super::CAPTURE_ITEMS.iter().map(|x|x.0).collect::<Vec<_>>(),vec!["capture-fullscreen","capture-area","capture-scrolling","ocr-capture"]);
         assert_eq!(super::MORE_ITEMS.iter().map(|x|x.0).collect::<Vec<_>>(),vec!["capture-repeat-region","capture-active-window","capture-window"]);
-        for (id,_) in super::CAPTURE_ITEMS.iter().chain(super::MORE_ITEMS.iter()) { assert!(!id.contains("ocr") && !id.contains("license")); }
+        assert!(super::CAPTURE_ITEMS.contains(&("ocr-capture","Copy Text")));
+        for (id,_) in super::CAPTURE_ITEMS.iter().chain(super::MORE_ITEMS.iter()) { assert!(!id.contains("qr") && !id.contains("license")); }
     }
     #[test] fn capture_upload_menu_item_has_cloud_upload_icon_and_toggled_titles() {
         assert_eq!(super::icon_for("record-screen"),"monitor-play");assert_eq!(super::icon_for("record-area"),"monitor-stop");assert_eq!(super::icon_for("capture-instant-upload"), "cloud-upload");

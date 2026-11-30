@@ -1,5 +1,9 @@
 # Agent instructions
 
+## C188 area capture to Library Live Text (2026-11-30)
+
+Restore Copy Text in tray and native menus and the existing ocr-capture hotkey action. Capture a user-selected area using native capture, persist the image in Local, then select it in Library and enable Live Text. Keep the ordinary Edit capture and immediate FTP paths separate. Carry a bounded pending Library request through listener setup and collection refresh. Use generated or injected checks only. Publish as synchronized 1.6.0 through main and finish after confirmed push.
+
 ## C187 restore reliable Record Area dimming (2026-11-20)
 
 Restore the dimming guide using one transparent AppKit display window with four dim bands. Resolve its display by ID, keep the cutout in content coordinates, and reveal only after exact display alignment and ScreenCaptureKit exclusion are known. Guide failures log a separate stage and leave recording running. Clear the same guide on stop or unwind. Validate using generated or injected checks. Publish the fix as 1.5.3 through main and finish at confirmed push.

@@ -12,10 +12,11 @@ pub fn build(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let window = item("capture-window", "Capture Any Window")?;
     let active = item("capture-active-window", "Capture Active Window")?;
     let scrolling = item("capture-scrolling", "Scrolling Capture")?;
+    let copy_text = item("ocr-capture", "Copy Text")?;
     let recording=item("record-screen","Record Screen")?;
     let record_area=item("record-area","Record Area")?;
     let stop=item("record-stop","Stop Recording")?;
-    let capture = Submenu::with_items(app, "Capture", true, &[&fullscreen, &area, &window, &active, &scrolling,&recording,&record_area,&stop])?;
+    let capture = Submenu::with_items(app, "Capture", true, &[&fullscreen, &area, &window, &active, &scrolling,&copy_text,&recording,&record_area,&stop])?;
     let clipboard = item("open-clipboard", "Open clipboard image")?;
     let copy = item("image-copy", "Copy edited image")?;
     let save = item("image-save", "Save edited image…")?;
@@ -66,7 +67,7 @@ pub fn on_event(app: &tauri::AppHandle, event: tauri::menu::MenuEvent) {
             let _=crate::library_window::show(app,"main");let _=main.emit("fershot-menu-action",action);
         }
         
-        "capture-fullscreen" | "capture-area" | "capture-window" | "capture-active-window" | "capture-repeat-region" | "capture-scrolling" => {
+        "capture-fullscreen" | "capture-area" | "capture-window" | "capture-active-window" | "capture-repeat-region" | "capture-scrolling" | "ocr-capture" => {
             crate::shortcuts::dispatch_action(app,action,true);
         }
         "image-copy" | "image-save" | "image-upload" if main.is_focused().unwrap_or(false) => {

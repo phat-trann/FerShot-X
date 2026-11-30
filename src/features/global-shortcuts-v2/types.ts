@@ -35,7 +35,7 @@ export const ACTION_LABELS_V2: Readonly<Record<GlobalActionIdV2, string>> =
     "capture-active-window": "Capture Active Window",
     "capture-repeat-region": "Repeat Last Area Capture",
     "capture-scrolling": "Capture Scrolling Area",
-    "ocr-capture": "OCR / Text Recognition",
+    "ocr-capture": "Copy Text",
     "show-workspace": "Show Workspace / Main Window",
     "record-screen": "Record Screen",
     "record-area": "Record Area",

@@ -10,6 +10,7 @@ import { createPreviewCache } from "./lib/preview-cache";
 import { coalesceRefresh } from "./lib/coalesce-refresh";
 import {StatusMessage,uploadTone} from "./components/ui/status";
 import { WindowTitleBar } from "./components/WindowTitleBar";
+import {takeTextCapture} from "./platform/library";
 import {AlertDialog,AlertDialogContent,AlertDialogHeader,AlertDialogTitle,AlertDialogDescription,AlertDialogFooter,AlertDialogCancel,AlertDialogAction} from "./components/ui/alert-dialog";
 import { useEffect,useRef,useState,useMemo,memo } from "react";
 import { Images,Settings2,RefreshCw,ImageOff,Pencil,Copy,RotateCw,Trash2,CloudUpload,Keyboard,ListX,LoaderCircle,ScanText,Video as VideoIcon } from "lucide-react";
@@ -54,7 +55,7 @@ export default function LibraryWindow(){
  const liveText=liveTextId!==null&&liveTextId===selected;
  function setLiveText(enabled:boolean){setLiveTextId(enabled?selected:null);}
  useEffect(()=>{let live=true;void supportsLiveText().then(value=>{if(live)setLiveTextAvailable(value);}).catch(()=>{});return()=>{live=false;};},[]);
- useEffect(()=>{setLiveText(false);setLiveTextState("idle");},[selected]);
+ useEffect(()=>{setLiveTextId(previous=>previous===selected?previous:null);setLiveTextState("idle");},[selected]);
  function finishOpening(requestId:string,success:boolean){if(openingRef.current?.requestId!==requestId)return;openingRef.current=null;setOpening(null);if(!success)setError("Edit could not be opened. Retry.");}
  useEffect(()=>{let live=true;let off:(()=>void)|undefined;const listener=listenEditorOpenResult(result=>{if(live)finishOpening(result.requestId,result.success);});openListener.current=listener;void listener.then(fn=>{if(live)off=fn;else fn();}).catch(()=>{});return()=>{live=false;off?.();};},[]);
  useEffect(()=>{if(!opening)return;const timer=setTimeout(()=>{if(openingRef.current?.requestId===opening.requestId){finishOpening(opening.requestId,true);setError("Edit is taking too long. Retry opening the image.");}},30000);return()=>clearTimeout(timer);},[opening]);
@@ -137,6 +138,33 @@ export default function LibraryWindow(){
    else readLocal();
   },readLocal);
   subscribe("fershot-ftp-updated",readFtp,readFtp);
+  const receiveTextCapture=async()=>{
+   try{
+    const id=await takeTextCapture();
+    if(!live||!id)return;
+    await refresh("local");
+    if(!live)return;
+    const selectedKey=`local:${id}`;
+    activeTab.current="local";
+    autoPick.current=false;
+    anchor.current=selectedKey;
+    setTab("local");
+    setSelected(selectedKey);
+    setSelection(new Set([selectedKey]));
+    setError("");
+    setLiveTextId(selectedKey);
+   }catch(reason){if(live)setError(reason instanceof Error?reason.message:"Captured text could not be opened.");}
+  };
+  let textPending=false,textAgain=false;
+  const drainTextCapture=()=>{
+   if(textPending){textAgain=true;return;}
+   textPending=true;
+   void (async()=>{
+    try{do{textAgain=false;await receiveTextCapture();}while(live&&textAgain);}
+    finally{textPending=false;}
+   })();
+  };
+  subscribe("fershot-text-captured",drainTextCapture,drainTextCapture);
   const onVisible=()=>{if(live&&!document.hidden)void refresh();};
   document.addEventListener("visibilitychange",onVisible);
   const timer=setInterval(onVisible,60000);

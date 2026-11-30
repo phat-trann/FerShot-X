@@ -1,5 +1,11 @@
 # Native Live Text manual acceptance
 
+## Copy Text capture
+
+- Choose Copy Text in the tray, select a region and release. Library opens on Local, selects the new image and enables Live Text. Select words and copy with ⌘C.
+- Assign Copy Text in Settings → Hotkeys and repeat with all windows hidden. Enable Upload Captures Immediately and repeat. The text capture still opens in Local with recognition enabled.
+- Cancel selection with Escape and check the previous view returns. While recording, Copy Text is unavailable. Ordinary Capture Area continues to open Edit.
+
 Run on the next authorized installed build. Automated tests use generated pixels and injected statuses; they do not perform real recognition, UI selection or clipboard operations.
 
 1. Library → Local: select an image with clear text and enable **Live Text**. Select words/lines directly, use ⌘C or the native context menu, and verify the pasted text. Repeat on an authenticated FTP preview after it has loaded. No extra network read should be needed for analysis.

@@ -1,4 +1,4 @@
-# FerShot X 1.5.3
+# FerShot X 1.6.0
 
 Capture, annotate and share screenshots or screen recordings from your Mac’s menu bar. Keep editable Local drafts or upload to your own FTP server and copy a ready-to-share link.
 
@@ -19,6 +19,8 @@ The app is signed with a self-signed certificate and is not Apple-notarized. mac
 Choose **Capture Screen**, **Capture Area** or **Scrolling Capture** from the menu-bar menu. **More** includes repeat-area and window capture, Open File and Load From Clipboard. Capture Screen uses the display under the pointer. Press Escape to cancel an ordinary capture or finish a scrolling capture with the images collected so far.
 
 A captured image opens in Edit. Draw arrows, rectangles, ellipses or freehand strokes; add text, counters, highlights, spotlights, magnifiers or editable blur. Use **Add Image** to insert another file or capture into the current image.
+
+Choose **Copy Text** from the menu bar and select a screen region. Library opens to that image in Local with Live Text enabled. Select the words you need and press **⌘C**. Assign a shortcut in Settings → Hotkeys. Live Text requires a supported Mac with macOS 13 or later.
 
 - **Select** moves and resizes existing elements. Lines and arrows use endpoint handles; text and counters use their size controls.
 - Hold **Shift** while drawing to constrain squares, circles and straight lines.

@@ -7,10 +7,10 @@ import {useLocalHistory} from "../Workspace.local-cache";
 beforeEach(()=>{api.remove.mockReset().mockResolvedValue(true);api.list.mockReset().mockResolvedValue([]);api.save.mockReset().mockResolvedValue({});});
 describe("successful upload cache removal",()=>{
  it("coalesces simultaneous removals and skips already completed IDs",async()=>{
-  const {result}=renderHook(()=>useLocalHistory());await act(async()=>{await Promise.all([result.current.forget("uploaded"),result.current.forget("uploaded")]);});await act(async()=>{await result.current.forget("uploaded");});expect(api.remove).toHaveBeenCalledTimes(1);
+  const {result}=renderHook(()=>useLocalHistory());await act(async()=>{await Promise.all([result.current.forget("uploaded","uploaded-revision"),result.current.forget("uploaded","uploaded-revision")]);});await act(async()=>{await result.current.forget("uploaded","uploaded-revision");});expect(api.remove).toHaveBeenCalledTimes(1);
  });
  it("allows a failed removal to retry on a later queue update",async()=>{
-  api.remove.mockRejectedValueOnce(new Error("synthetic cache busy"));const {result}=renderHook(()=>useLocalHistory());await act(async()=>{await expect(result.current.forget("uploaded")).rejects.toThrow("synthetic cache busy");});expect(result.current.error).toContain("Local history");await act(async()=>{await result.current.forget("uploaded");});expect(api.remove).toHaveBeenCalledTimes(2);
+  api.remove.mockRejectedValueOnce(new Error("synthetic cache busy"));const {result}=renderHook(()=>useLocalHistory());await act(async()=>{await expect(result.current.forget("uploaded","uploaded-revision")).rejects.toThrow("synthetic cache busy");});expect(result.current.error).toContain("Local history");await act(async()=>{await result.current.forget("uploaded","uploaded-revision");});expect(api.remove).toHaveBeenCalledTimes(2);
  });
 });
 
@@ -23,3 +23,32 @@ it("failed draft writes remain retryable and retry their missing pixels",async()
 
 
 it("an awaited superseded save still waits for the latest queued draft to finish",async()=>{let release:()=>void=()=>{};api.save.mockImplementationOnce(()=>new Promise<void>(resolve=>{release=resolve;}));const {result}=renderHook(()=>useLocalHistory());let firstDone=false;const first=result.current.remember(image,draft).then(()=>{firstDone=true;});const latest=result.current.remember(image,{...draft,advanced:[]});await act(async()=>{await Promise.resolve();await Promise.resolve();});expect(api.save).toHaveBeenCalledTimes(1);expect(firstDone).toBe(false);await act(async()=>{release();await Promise.all([first,latest]);});expect(firstDone).toBe(true);});
+
+it("old uploads cannot remove a newer committed draft or a legacy row without a snapshot",async()=>{
+ api.save.mockResolvedValue({sourceRevision:"new-revision"});const {result}=renderHook(()=>useLocalHistory());
+ await act(async()=>{await result.current.remember(image,draft);await result.current.forget(image.id,"old-revision");await result.current.forget(image.id);});
+ expect(api.remove).not.toHaveBeenCalled();
+});
+
+it("unsaved user edits protect Local before the autosave debounce fires",async()=>{
+ api.save.mockResolvedValue({sourceRevision:"uploaded-revision"});const {result}=renderHook(()=>useLocalHistory());
+ await act(async()=>{await result.current.remember(image,draft);result.current.markEdited(image);await result.current.forget(image.id,"uploaded-revision");});
+ expect(api.remove).not.toHaveBeenCalled();
+});
+
+it("edits arriving during removal recreate their original pixels and remain saveable",async()=>{
+ let complete!:(removed:boolean)=>void;api.remove.mockImplementationOnce(()=>new Promise<boolean>(done=>{complete=done;}));
+ api.save.mockResolvedValueOnce({sourceRevision:"uploaded-revision"}).mockResolvedValue({sourceRevision:"new-revision"});
+ const {result}=renderHook(()=>useLocalHistory());await act(async()=>{await result.current.remember(image,draft);});
+ const deletion=result.current.forget(image.id,"uploaded-revision");await act(async()=>{await Promise.resolve();await Promise.resolve();});
+ expect(api.remove).toHaveBeenCalledWith(image.id,"uploaded-revision");
+ result.current.markEdited(image);await act(async()=>{complete(true);await deletion;await result.current.remember(image,{...draft,advanced:[]});});
+ expect(api.save).toHaveBeenLastCalledWith(image,expect.anything(),true);
+});
+
+it("an uploaded active image can be edited again without its old cleanup tombstone discarding edits",async()=>{
+ api.save.mockResolvedValue({sourceRevision:"uploaded-revision"});const {result}=renderHook(()=>useLocalHistory());
+ await act(async()=>{await result.current.remember(image,draft);await result.current.forget(image.id,"uploaded-revision");});
+ result.current.markEdited(image);const edited={...draft,advanced:[]};await act(async()=>{await result.current.remember(image,edited);});
+ expect(api.save).toHaveBeenLastCalledWith(image,edited,true);expect(api.save).toHaveBeenCalledTimes(2);
+});

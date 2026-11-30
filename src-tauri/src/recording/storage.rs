@@ -19,7 +19,7 @@ pub fn read_light(app:&tauri::AppHandle,id:&str)->Result<VideoDocument,NativeErr
 }
 pub fn remove(app:&tauri::AppHandle,id:&str)->Result<(),NativeError>{let p=folder(app,id)?;if p.exists(){fs::remove_dir_all(p).map_err(|_|fail())?;}Ok(())}
 #[derive(serde::Serialize)]pub struct LibraryClip{#[serde(flatten)]pub clip:Clip,pub revision:String}
-fn revision(doc:&VideoDocument)->String{let mut hash=14695981039346656037u64;for byte in serde_json::to_vec(&doc.draft).unwrap_or_default(){hash^=u64::from(byte);hash=hash.wrapping_mul(1099511628211);}format!("{hash:016x}")}
+pub(super) fn revision(doc:&VideoDocument)->String{let mut hash=14695981039346656037u64;for byte in serde_json::to_vec(&doc.draft).unwrap_or_default(){hash^=u64::from(byte);hash=hash.wrapping_mul(1099511628211);}format!("{hash:016x}")}
 /// Listing never mutates media. Cleanup is serialized by the recording owner.
 pub fn list(app:&tauri::AppHandle)->Result<Vec<LibraryClip>,NativeError>{
  let root=root(app)?;let mut docs=Vec::new();for entry in fs::read_dir(root).map_err(|_|fail())?.flatten(){if !entry.file_type().is_ok_and(|kind|kind.is_dir()&&!kind.is_symlink()){continue}let Some(id)=entry.file_name().to_str().map(str::to_owned)else{continue};if let Ok(doc)=read_light(app,&id){docs.push(LibraryClip{revision:revision(&doc),clip:doc.clip});}}
@@ -54,5 +54,11 @@ pub fn recover(app:&tauri::AppHandle)->Result<usize,NativeError>{
 }
 
 #[cfg(test)]mod collection_tests{use super::*;
+ #[test]fn uploaded_snapshot_cleanup_preserves_newer_video_edits(){
+  let clip=Clip{id:"video-1".into(),name:"Test".into(),width:100,height:100,duration_ms:1000,byte_size:100,created_at:1,media_path:String::new(),poster:String::new(),has_audio:Some(true)};
+  let mut doc=VideoDocument{clip,draft:VideoDraft::new(1000),pointer:vec![]};let uploaded=revision(&doc);
+  assert!(super::super::uploaded_snapshot_matches(&doc,&uploaded));doc.clip.poster="new poster".into();assert!(super::super::uploaded_snapshot_matches(&doc,&uploaded));
+  doc.draft.muted=true;assert!(!super::super::uploaded_snapshot_matches(&doc,&uploaded));
+ }
  #[test]fn poster_generation_does_not_change_the_edit_revision(){let clip=Clip{id:"video-1".into(),name:"Test".into(),width:100,height:100,duration_ms:1000,byte_size:100,created_at:1,media_path:String::new(),poster:String::new(),has_audio:Some(false)};let mut doc=VideoDocument{clip,draft:VideoDraft::new(1000),pointer:vec![]};let first=revision(&doc);doc.clip.poster="new poster".into();assert_eq!(revision(&doc),first);doc.draft.muted=true;assert_ne!(revision(&doc),first);}
 }

@@ -12,7 +12,7 @@ export async function listLocalCache(): Promise<readonly CachedLocalEntry[]> {
   if (!Array.isArray(entries)) throw new Error("Local history returned invalid metadata.");
   return entries;
 }
-export const removeLocalCache = (id: string) => invoke<boolean>("local_cache_remove", { id });
+export const removeLocalCache = (id: string,expectedRevision?:string) => invoke<boolean>("local_cache_remove", { id,...(expectedRevision?{expectedRevision}:{}) });
 export async function saveLocalDraft(image:ImageDocument,draft:LocalDraft,writePixels:boolean):Promise<CachedLocalEntry>{
  const pngBase64=writePixels?await originalPngForHistory(image):null;
  return invoke<CachedLocalEntry>("local_cache_save_draft",{request:{id:image.localId??image.id,name:image.name,pngBase64,draft}});

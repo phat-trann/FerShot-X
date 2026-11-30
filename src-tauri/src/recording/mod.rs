@@ -11,7 +11,7 @@ use model::*;
 use crate::imaging::{NativeError,NativeJobs};
 use std::sync::{Mutex,mpsc};
 use tauri::{Manager,Emitter};
-#[derive(Default)]pub struct RecordingStore{preview_pins:Mutex<std::collections::HashMap<String,usize>>,editors:Mutex<std::collections::HashMap<String,String>>,uploaded:Mutex<std::collections::HashSet<String>>,maintenance:std::sync::atomic::AtomicU8,documents:Mutex<()>,exit_pending:std::sync::atomic::AtomicBool,pending:Mutex<std::collections::VecDeque<VideoOpen>>,active:std::sync::Arc<Mutex<Option<mpsc::Sender<bool>>>>,status:Mutex<RecordingStatus>}
+#[derive(Default)]pub struct RecordingStore{preview_pins:Mutex<std::collections::HashMap<String,usize>>,editors:Mutex<std::collections::HashMap<String,String>>,uploaded:Mutex<std::collections::HashSet<(String,String)>>,maintenance:std::sync::atomic::AtomicU8,documents:Mutex<()>,exit_pending:std::sync::atomic::AtomicBool,pending:Mutex<std::collections::VecDeque<VideoOpen>>,active:std::sync::Arc<Mutex<Option<mpsc::Sender<bool>>>>,status:Mutex<RecordingStatus>}
 // One lease owns both the capture job and stop sender through finalization.
 // Unwinding a failed worker must never leave the app permanently recording.
 struct RecordingLease{active:std::sync::Arc<Mutex<Option<mpsc::Sender<bool>>>>,_job:crate::imaging::JobGuard}
@@ -84,8 +84,11 @@ fn maintain_history(app:&tauri::AppHandle,state:&RecordingStore)->Result<(),Nati
  let mut changed=storage::recover(app).unwrap_or(0)>0;
  changed|=storage::prune(app,&pinned).unwrap_or(0)>0;
  let mut uploaded=state.uploaded.lock().map_err(|_|failed())?;
- uploaded.retain(|id|{
-  if pinned.contains(id)||storage::remove(app,id).is_err(){true}else{changed=true;false}
+ uploaded.retain(|(id,revision)|{
+  if pinned.contains(id){return true}
+  // A completed older export never owns edits saved after its frozen snapshot.
+  if !storage::read_light(app,id).is_ok_and(|doc|uploaded_snapshot_matches(&doc,revision)){return false}
+  if storage::remove(app,id).is_err(){true}else{changed=true;false}
  });
  if changed{let _=app.emit_to("library","fershot-library-updated","video");}
  Ok(())
@@ -195,9 +198,12 @@ pub(crate) fn prepare_upload(app:&tauri::AppHandle,request:ExportRequest)->Resul
  crate::imaging::validate_window_label(window.label())?;let guard=jobs.acquire()?;
  tauri::async_runtime::spawn_blocking(move||{use tauri_plugin_dialog::DialogExt;let _guard=guard;let doc=storage::read(&app,&request.id)?;let selected=app.dialog().file().set_parent(&window).set_title("Save video").set_file_name(&doc.clip.name).add_filter("MP4 video",&["mp4"]).blocking_save_file();let Some(selected)=selected else{return Ok(false)};let mut path=selected.into_path().map_err(|_|failed())?;if path.extension().is_none(){path.set_extension("mp4");}if !path.extension().is_some_and(|ext|ext.eq_ignore_ascii_case("mp4")){return Err(NativeError::new("invalid_extension","Choose an MP4 filename."))}let prepared=prepare_upload(&app,request)?;let parent=path.parent().ok_or_else(failed)?;let mut temp=tempfile::NamedTempFile::new_in(parent).map_err(|_|failed())?;let mut input=std::fs::File::open(prepared.path).map_err(|_|failed())?;std::io::copy(&mut input,&mut temp).map_err(|_|failed())?;temp.as_file().sync_all().map_err(|_|failed())?;temp.persist_noclobber(path).map_err(|_|NativeError::new("save_failed","Choose a new filename. Existing files are never overwritten."))?;Ok(true)}).await.map_err(|_|failed())?
 }
-pub(crate) fn forget_uploaded(app:&tauri::AppHandle,id:&str){
+pub(crate) fn document_revision(doc:&VideoDocument)->String{storage::revision(doc)}
+fn uploaded_snapshot_matches(doc:&VideoDocument,revision:&str)->bool{document_revision(doc)==revision}
+pub(crate) fn forget_uploaded(app:&tauri::AppHandle,id:&str,revision:Option<&str>){
  if id.starts_with("video-")&&valid_id(id){
-  if let Ok(mut uploaded)=app.state::<RecordingStore>().uploaded.lock(){uploaded.insert(id.into());}
+  let Some(revision)=revision.filter(|value|value.len()==16&&value.bytes().all(|byte|byte.is_ascii_hexdigit()))else{return};
+  if let Ok(mut uploaded)=app.state::<RecordingStore>().uploaded.lock(){uploaded.insert((id.into(),revision.into()));}
   recover_history(app);
  }
 }

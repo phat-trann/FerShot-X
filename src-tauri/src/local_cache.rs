@@ -14,7 +14,7 @@ pub struct LocalStore(pub Mutex<()>);
 #[serde(rename_all = "camelCase")]
 pub struct Entry {
     id: String, name: String, width: u32, height: u32,
-    created_at: u64, expires_at: u64, byte_size: u64, revision:u64,
+    created_at: u64, expires_at: u64, byte_size: u64, revision:u64, source_revision:String,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -36,9 +36,9 @@ fn dimensions(bytes: &[u8]) -> Result<(u32, u32), NativeError> {
     if width == 0 || height == 0 || width > 16_384 || height > 16_384 || u64::from(width)*u64::from(height) > 16_777_216 { return Err(fail()); }
     Ok((width, height))
 }
-fn entry(metadata: CacheEntry, width: u32, height: u32) -> Entry {
+fn entry(metadata: CacheEntry, width: u32, height: u32,source_revision:String) -> Entry {
     Entry { id: metadata.id, name: metadata.name, width, height,
-        created_at: metadata.created_at * 1000, expires_at: metadata.expires_at * 1000, byte_size: metadata.byte_size,revision:metadata.revision }
+        created_at: metadata.created_at * 1000, expires_at: metadata.expires_at * 1000, byte_size: metadata.byte_size,revision:metadata.revision,source_revision }
 }
 fn list_at(cache: &LocalCache) -> Result<Vec<Entry>, NativeError> {
     let mut result = Vec::new();
@@ -47,7 +47,8 @@ fn list_at(cache: &LocalCache) -> Result<Vec<Entry>, NativeError> {
         let mut header = [0u8; 24];
         if File::open(cache.root().join(format!("{}.png", metadata.id))).and_then(|mut f| f.read_exact(&mut header)).is_err(){continue}
         let Ok((width,height))=dimensions(&header)else{continue};
-        result.push(entry(metadata, width, height));
+        let Ok(source_revision)=cache.snapshot_revision(&metadata.id)else{continue};
+        result.push(entry(metadata, width, height,source_revision));
     }
     result.reverse();
     Ok(result)
@@ -65,7 +66,8 @@ fn store_at(cache: &LocalCache, request: StoreRequest, now: u64) -> Result<Entry
     let (png,width,height)=validated_png(&request.png_base64)?;
     cache.prune(now).map_err(|_| fail())?;
     let metadata = cache.store(&request.id, &request.name, &png, now).map_err(|_| fail())?;
-    Ok(entry(metadata, width, height))
+    let source_revision=cache.snapshot_revision(&metadata.id).map_err(|_|fail())?;
+    Ok(entry(metadata, width, height,source_revision))
 }
 fn read_at(cache: &LocalCache, id: &str) -> Result<ImagePayload, NativeError> {
     let cached = cache.read(id).map_err(|_| fail())?;
@@ -103,14 +105,27 @@ pub async fn local_cache_read(id: String, window: tauri::WebviewWindow, app: tau
     }).await.map_err(|_| fail())?
 }
 #[tauri::command]
-pub async fn local_cache_remove(id: String, window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<bool, NativeError> {
+pub async fn local_cache_remove(id: String, expected_revision:Option<String>,window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<bool, NativeError> {
     crate::library_window::validate_reader(window.label())?;
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<LocalStore>(); let _guard = state.0.lock().map_err(|_| fail())?;
-        let removed = open(&root(&app)?)?.remove(&id).map_err(|_| fail())?;
+        let removed = remove_at(&open(&root(&app)?)?,&id,expected_revision.as_deref())?;
         if removed { let _ = app.emit_to("library", "fershot-library-updated", "local"); }
         Ok(removed)
     }).await.map_err(|_| fail())?
+}
+
+fn remove_at(cache:&LocalCache,id:&str,expected:Option<&str>)->Result<bool,NativeError>{
+ if let Some(expected)=expected{
+  if !cache.list_valid().map_err(|_|fail())?.iter().any(|entry|entry.id==id){return Ok(false)}
+  if cache.snapshot_revision(id).map_err(|_|fail())?!=expected{return Ok(false)}
+ }
+ cache.remove(id).map_err(|_|fail())
+}
+pub(crate) fn source_revision(app:&tauri::AppHandle,id:&str)->Option<String>{
+ let state=app.state::<LocalStore>();let _lock=state.0.lock().ok()?;
+ let cache=LocalCache::open(root(app).ok()?,CacheLimits::default()).ok()?;
+ cache.snapshot_revision(id).ok()
 }
 
 #[cfg(test)]
@@ -170,6 +185,16 @@ mod tests {
         assert_eq!(cache.read_draft("capture-1").unwrap().unwrap(),b"damaged legacy draft");
         assert!(thumbnail_at(&cache,"../original").is_err());
     }
+    #[test]
+    fn an_old_upload_cannot_delete_a_newer_committed_local_draft(){
+        let dir=tempfile::tempdir().unwrap();let cache=LocalCache::open(dir.path(),CacheLimits::default()).unwrap();
+        let first=store_at(&cache,request("image-1"),100).unwrap();
+        cache.write_draft("image-1",b"newer editable layers").unwrap();
+        assert!(!remove_at(&cache,"image-1",Some(&first.source_revision)).unwrap());
+        assert_eq!(cache.read_draft("image-1").unwrap().unwrap(),b"newer editable layers");
+        let current=cache.snapshot_revision("image-1").unwrap();assert!(remove_at(&cache,"image-1",Some(&current)).unwrap());
+        assert!(!remove_at(&cache,"image-1",Some(&current)).unwrap());
+    }
 }
 
 pub fn library_snapshot(app:&tauri::AppHandle,id:&str)->Result<(String,ImagePayload,Option<serde_json::Value>),NativeError>{
@@ -202,11 +227,11 @@ fn validate_draft(value:&serde_json::Value,width:u32,height:u32)->Result<(),Nati
   let created=existing.as_ref().map(|row|row.created_at).unwrap_or(SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_|fail())?.as_secs());
   let(png,w,h)=validated_png(png)?;validate_draft(&request.draft,w,h)?;
   let bytes=serde_json::to_vec(&serde_json::json!({"imageChecksum":checksum(&png),"draft":request.draft})).map_err(|_|fail())?;
-  let metadata=cache.store_document(&request.id,&request.name,&png,Some(&bytes),created).map_err(|_|fail())?;entry(metadata,w,h)
+  let metadata=cache.store_document(&request.id,&request.name,&png,Some(&bytes),created).map_err(|_|fail())?;let revision=cache.snapshot_revision(&request.id).map_err(|_|fail())?;entry(metadata,w,h,revision)
  }else{
   let image=cache.read(&request.id).map_err(|_|fail())?;let(w,h)=dimensions(&image.png_bytes)?;validate_draft(&request.draft,w,h)?;
   let bytes=serde_json::to_vec(&serde_json::json!({"imageChecksum":checksum(&image.png_bytes),"draft":request.draft})).map_err(|_|fail())?;cache.write_draft(&request.id,&bytes).map_err(|_|fail())?;
-  let mut metadata=image.metadata;metadata.revision=metadata.revision.saturating_add(1);entry(metadata,w,h)
+  let mut metadata=image.metadata;metadata.revision=metadata.revision.saturating_add(1);let revision=cache.snapshot_revision(&request.id).map_err(|_|fail())?;entry(metadata,w,h,revision)
  };
  let _=app.emit_to("library","fershot-library-updated","local");Ok(result)
  }).await.map_err(|_|fail())?

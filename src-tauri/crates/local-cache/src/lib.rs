@@ -425,6 +425,17 @@ impl LocalCache {
         Ok(CachedImage { metadata, png_bytes })
     }
 
+    /// Identity of the committed metadata generation, under this cache's exclusive lock.
+    /// Atomic metadata replacement changes the inode even when timestamps coincide.
+    pub fn snapshot_revision(&self,id:&str)->Result<String,CacheError>{
+        let entry=self.metadata(id)?;
+        let path=file_path(&self.root,id,META_SUFFIX);
+        let metadata=fs::symlink_metadata(&path).map_err(|source|CacheError::Io{path:path.clone(),source})?;
+        let modified=metadata.modified().map_err(|source|CacheError::Io{path,source})?.duration_since(UNIX_EPOCH).map_err(|_|CacheError::Clock)?.as_nanos();
+        #[cfg(unix)]{use std::os::unix::fs::MetadataExt;Ok(format!("{:x}-{:x}-{modified:x}-{:x}",metadata.dev(),metadata.ino(),entry.revision))}
+        #[cfg(not(unix))]{Ok(format!("{modified:x}-{:x}-{:x}",metadata.len(),entry.revision))}
+    }
+
     pub fn remove(&self, id: &str) -> Result<bool, CacheError> {
         validate_id(id)?;
         let existed=[META_SUFFIX,PNG_SUFFIX,".draft"].iter().any(|suffix|fs::symlink_metadata(file_path(&self.root,id,suffix)).is_ok());
@@ -480,6 +491,19 @@ mod tests {
 
     fn png() -> Vec<u8> {
         b"\x89PNG\r\n\x1a\nsynthetic".to_vec()
+    }
+
+    #[test]
+    fn snapshot_identity_survives_reopen_and_changes_after_draft_replacement_or_recreation(){
+        let dir=tempdir().unwrap();let original;
+        {
+            let cache=LocalCache::open(dir.path(),CacheLimits::default()).unwrap();
+            cache.store("capture-1","capture.png",&png(),100).unwrap();original=cache.snapshot_revision("capture-1").unwrap();
+        }
+        let cache=LocalCache::open(dir.path(),CacheLimits::default()).unwrap();assert_eq!(cache.snapshot_revision("capture-1").unwrap(),original);
+        cache.write_draft("capture-1",b"new draft").unwrap();let edited=cache.snapshot_revision("capture-1").unwrap();assert_ne!(edited,original);
+        cache.remove("capture-1").unwrap();cache.store("capture-1","capture.png",&png(),100).unwrap();let recreated=cache.snapshot_revision("capture-1").unwrap();assert_ne!(recreated,original);assert_ne!(recreated,edited);
+        assert!(cache.snapshot_revision("../original").is_err());
     }
 
     #[test]

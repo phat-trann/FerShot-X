@@ -7,7 +7,6 @@ const VideoWorkspace=lazy(()=>import("./features/recording/VideoWorkspace"));
 import { RefreshCw } from "lucide-react";
 import { Input } from "./components/ui/input";
 import {StatusMessage} from "./components/ui/status";
-import {saveLocalDraft} from "./platform/local-cache";
 import { readCaptureUploadMode } from "./platform/native";
 import { EditorAddImage } from "./components/EditorAddImage";
 import { createPointerColor } from "./components/pointer-color";
@@ -113,7 +112,7 @@ export default function Workspace() {
   const annotations = image ? annotationsById.get(image.id) ?? EMPTY_ANNOTATIONS : EMPTY_ANNOTATIONS;
   const advancedItems = image ? advancedById.get(image.id) ?? EMPTY_ADVANCED_ITEMS : EMPTY_ADVANCED_ITEMS;
   useEffect(()=>{if(!image)return;const timer=window.setTimeout(()=>{void localHistory.remember(image,{schemaVersion:1,width:image.width,height:image.height,annotations,advanced:advancedItems}).catch(()=>{});},300);return()=>window.clearTimeout(timer);},[image,annotations,advancedItems,localHistory.remember]);
-  useEffect(()=>{const prepare=(event:Event)=>{const promises=(event as CustomEvent<Promise<unknown>[]>).detail;if(busyRef.current||automaticUploads.current.size){promises.push(Promise.reject(new Error("Finish the active operation before updating.")));return;}if(image&&!ftpQueue.items.some(job=>job.sourceId===(image.localId??image.id)&&job.status==="success"))promises.push(localHistory.pending(image.localId??image.id).then(()=>saveLocalDraft(image,{schemaVersion:1,width:image.width,height:image.height,annotations,advanced:advancedItems},true)));};window.addEventListener("fershot-before-update",prepare);return()=>window.removeEventListener("fershot-before-update",prepare);},[image,annotations,advancedItems,ftpQueue.items]);
+  useEffect(()=>{const prepare=(event:Event)=>{const promises=(event as CustomEvent<Promise<unknown>[]>).detail;if(busyRef.current||automaticUploads.current.size){promises.push(Promise.reject(new Error("Finish the active operation before updating.")));return;}promises.push(preserveCurrentDraft());};window.addEventListener("fershot-before-update",prepare);return()=>window.removeEventListener("fershot-before-update",prepare);},[image,annotations,advancedItems,ftpQueue.items]);
   const originalId = image ? originalById.current.get(image.id) : undefined;
   const originalImage = originalId ? images.find(item => item.id === originalId) : undefined;
   const withEdits = <T,>(source: ImageDocument, basic: readonly Annotation[], use: (document: ImageDocument) => Promise<T>) => withWorkspaceAnnotations(source, basic, advancedById.get(source.id) ?? EMPTY_ADVANCED_ITEMS, use);
@@ -123,7 +122,7 @@ export default function Workspace() {
   useEffect(()=>{if(lastUpload?.status==="success")setNotice(value=>value.startsWith("Upload queued")?"":value);},[lastUpload?.status]);
 
   useEffect(() => {
-    for (const item of ftpQueue.items) if (item.status === "success") void localHistory.forget(item.sourceId).catch(()=>{});
+    for (const item of ftpQueue.items) if (item.status === "success"&&!item.remotePath.endsWith(".mp4")) void localHistory.forget(item.sourceId,item.sourceRevision).catch(()=>{});
   }, [ftpQueue.items, localHistory.forget]);
 
   const pendingPresentation=useRef<{id:string;requestId?:string;sized:boolean;prepared:boolean;painted:boolean;fallback:boolean;timer?:ReturnType<typeof setTimeout>}|null>(null);
@@ -379,7 +378,7 @@ export default function Workspace() {
 
   function updateAdvanced(id: string, items: readonly AdvancedEditorItem[]) {
     if (!liveImages.current.some(document => document.id === id)) return;
-    const current=liveImages.current.find(document=>document.id===id);if(current)localHistory.activate(current);
+    const current=liveImages.current.find(document=>document.id===id);if(current)localHistory.markEdited(current);
     sessionRevision.current++;
     durableImages.current.delete(id);
     sourceRevisions.current.set(id, (sourceRevisions.current.get(id) ?? 0) + 1);
@@ -426,6 +425,7 @@ export default function Workspace() {
     if (!image || busyRef.current || scrollActive || document.querySelector('[aria-modal="true"]')) return;
     const sourceId = image.localId??image.id;
     void operate(async () => {
+      await preserveCurrentDraft();
       const item = await withEdits(image, annotations, rendered => withOutputPreferences(rendered, settings, captureScales.current.get(sourceId), output => enqueueFtpUpload(sourceId, output)));
       if (mounted.current) setLastUploadId(item.id);
       await ftpQueue.refresh();

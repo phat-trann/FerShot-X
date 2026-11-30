@@ -175,9 +175,12 @@ export default function LibraryWindow(){
    clearInterval(timer);
   };
  },[]);
- const uploaded=useMemo(()=>new Set(ftp.filter(item=>item.status==="success").map(item=>item.sourceId)),[ftp]);
+ const uploaded=useMemo(()=>{
+  const published=(id:string,revision:string|undefined)=>!!revision&&ftp.some(item=>item.status==="success"&&item.sourceId===id&&item.sourceRevision===revision);
+  return new Set([...local.filter(entry=>published(entry.id,entry.sourceRevision)).map(entry=>entry.id),...videos.filter(clip=>published(clip.id,clip.revision)).map(clip=>clip.id)]);
+ },[ftp,local,videos]);
  const visibleLocal=useMemo(()=>local.filter(entry=>!uploaded.has(entry.id)),[local,uploaded]);
- const rows=useMemo<Row[]>(()=>{const list:Row[]=tab==="local"?[...visibleLocal.map(e=>({kind:"local" as const,id:e.id,revision:String(e.revision??0),name:e.name,time:e.createdAt,size:e.byteSize,width:e.width,height:e.height})),...videos.filter(clip=>!uploaded.has(clip.id)).map(clip=>({kind:"local" as const,id:clip.id,revision:clip.revision??clip.id,name:clip.name,time:clip.createdAt,size:clip.byteSize,width:clip.width,height:clip.height,video:clip,isVideo:true}))]:ftp.map(e=>({kind:"ftp",id:e.id,name:e.name,time:e.createdAt,upload:e,isVideo:e.remotePath.endsWith(".mp4")}));return list.sort((a,b)=>b.time-a.time);},[tab,visibleLocal,ftp,videos,uploaded]);
+ const rows=useMemo<Row[]>(()=>{const list:Row[]=tab==="local"?[...visibleLocal.map(e=>({kind:"local" as const,id:e.id,revision:e.sourceRevision??String(e.revision??0),name:e.name,time:e.createdAt,size:e.byteSize,width:e.width,height:e.height})),...videos.filter(clip=>!uploaded.has(clip.id)).map(clip=>({kind:"local" as const,id:clip.id,revision:clip.revision??clip.id,name:clip.name,time:clip.createdAt,size:clip.byteSize,width:clip.width,height:clip.height,video:clip,isVideo:true}))]:ftp.map(e=>({kind:"ftp",id:e.id,name:e.name,time:e.createdAt,upload:e,isVideo:e.remotePath.endsWith(".mp4")}));return list.sort((a,b)=>b.time-a.time);},[tab,visibleLocal,ftp,videos,uploaded]);
  const dates=useMemo(()=>new Map(rows.map(row=>{const date=new Date(row.time);return [row.time,{iso:date.toISOString(),display:dateFormatter.format(date)}];})),[rows]);
  const current=rows.find(row=>key(row)===selected);
  const rowIds=rows.map(key).join("|");

@@ -6056,6 +6056,26 @@
       "shared_claim": "root-wiring",
       "owned_paths": "C189 accepted source, synchronized product metadata, release notes and normal main commit/push",
       "inputs": "User explicitly requests committing and pushing completed C189 changes"
+    },
+    {
+      "id": "C191",
+      "agent": "codex",
+      "title": "Risk review with snapshot-safe FTP cleanup and persistence hardening",
+      "state": "READY",
+      "work_kind": "integration",
+      "shared_claim": "root-wiring",
+      "owned_paths": "Native/renderer Local and recording snapshot ownership, FTP job revisions, update draft preparation, Live Text validation limits, injected regressions and risk report",
+      "inputs": "User requests a careful review focused on risks"
+    },
+    {
+      "id": "C192",
+      "agent": "codex",
+      "title": "Publish accepted C191 risk corrections as 1.6.2",
+      "state": "READY",
+      "work_kind": "integration",
+      "shared_claim": "root-wiring",
+      "owned_paths": "Accepted C191 source, synchronized product versions, release notes, normal main commit/push",
+      "inputs": "User explicitly requests pushing the risk review corrections"
     }
   ],
   "allocation": "Codex sole active client; external Antigravity and Copilot inactive; preserve historical authorship.",
@@ -6246,7 +6266,9 @@
       "C180",
       "C182",
       "C189",
-      "C190"
+      "C190",
+      "C191",
+      "C192"
     ],
     "copilot": []
   },

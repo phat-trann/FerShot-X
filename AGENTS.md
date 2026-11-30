@@ -1,5 +1,13 @@
 # Agent instructions
 
+## C192 user-authorized 1.6.2 publication (2026-11-30)
+
+User explicitly requests pushing C191. Publish its accepted snapshot-safe FTP cleanup, update draft preservation, preview generation and bounded Live Text validation changes as synchronized 1.6.2 through normal main commit/push. Preserve and disclose unresolved R05 Quit persistence, R06 child transport lifetime and R07 timestamp collisions. Verify accepted snapshots, version/release metadata and focused regressions. Keep the existing Apple Silicon signing/updater workflow, credentials, permissions, media and historical releases intact. No local app bundle or live OS/server/signing actions. Finish after confirmed push without waiting for CI publication; installed acceptance remains separate.
+
+## C191 risk-focused review and snapshot-safe cleanup (2026-11-30)
+
+Review data-loss, lifecycle, concurrency and update risks against current source. Freeze a Local committed-generation token or video draft revision with each FTP job. Automatic cleanup and Library filtering must match that exact uploaded snapshot, preserve newer/unsaved edits and keep legacy jobs without a token conservative. Manual deletion retains its explicit behavior. Flush the current image/video draft before update preparation and preserve Local previews across numeric revision resets. Bound native Live Text validation to one decode and 128 MiB decoder allocation. Use generated/injected checks only. Record unresolved Quit persistence, child transport lifetime and legacy timestamp collision risks explicitly. Keep version 1.6.1 and defer commit/push until user acceptance. No signing/credential/permission changes or real capture, OCR, audio, clipboard or server actions.
+
 ## C190 user-authorized 1.6.1 publication (2026-11-30)
 
 User accepts C189 and explicitly requests commit/push. Publish its performance and race corrections as synchronized 1.6.1 through normal main push. Verify the accepted source snapshots, synchronize product metadata and release notes, and check version-dependent updater cases and release tooling. Preserve the existing Apple Silicon signing/updater workflow, identities, credentials, permissions, user media and historical releases. No local app bundle or live OS/server actions. Finish after confirmed push without waiting for CI publication. Installed acceptance remains separate from the historical 100% MVP ledger.

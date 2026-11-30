@@ -18,7 +18,7 @@ pub struct Settings { host: String, port: u16, username: String, remote_dir: Str
 enum NamingMode { #[default] Random, Timestamp }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct QueueItem { id: String, source_id: String, name: String, remote_path: String, url: String, status: String, created_at: u64, updated_at: u64, error: Option<String>, #[serde(default)] error_code: Option<String> }
+pub struct QueueItem { id: String, source_id: String, name: String, remote_path: String, url: String, status: String, created_at: u64, updated_at: u64, error: Option<String>, #[serde(default)] error_code: Option<String>, #[serde(default,skip_serializing_if="Option::is_none")] source_revision:Option<String> }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Job { item: QueueItem, settings: Settings, #[serde(default)] remote_name: Option<String> }
@@ -88,6 +88,7 @@ fn load(dir:&Path) -> Result<Vec<Job>,NativeError> {
     if jobs.len()>256 { return Err(fail("FTP queue exceeds its item limit.")); }
     for job in &jobs {
         validate(&job.settings)?; valid_id(&job.item.id)?;
+        if job.item.source_revision.as_ref().is_some_and(|revision|revision.is_empty()||revision.len()>128||!revision.bytes().all(|b|b.is_ascii_hexdigit()||b==b'-')){return Err(fail("FTP source snapshot is invalid; original file preserved."))}
         if job.settings.monthly_folders {return Err(fail("FTP queued folder must already be frozen; original file preserved."));}
         let frozen_name = frozen_remote_name(job)?;
         let (path,url)=target(&job.settings,&frozen_name);
@@ -188,6 +189,7 @@ pub async fn ftp_enqueue(request:EnqueueRequest,window:tauri::WebviewWindow,app:
         crate::imaging::validate_name(&request.name)?;
         if request.source_id.is_empty() || request.source_id.len()>128 {return Err(fail("Invalid source ID."))}
         let bytes=decode_input(&request.png_base64)?.encode(ExportFormat::Png).map_err(|_|fail("Cannot freeze upload image."))?;
+        let source_revision=crate::local_cache::source_revision(&app,&request.source_id);
         let store=app.state::<FtpStore>();let _lock=store.0.lock().map_err(|_|fail("FTP store unavailable."))?;let dir=root(&app)?;
         let settings=settings_load(&dir)?.ok_or_else(||fail("Configure FTP in Settings before uploading."))?;
         let mut jobs=load(&dir)?;
@@ -200,7 +202,7 @@ pub async fn ftp_enqueue(request:EnqueueRequest,window:tauri::WebviewWindow,app:
         let settings=freeze_destination(settings,&date);
         validate(&settings)?;
         let (remote_path,url)=target(&settings,&name);
-        let item=QueueItem{id:id.clone(),source_id:request.source_id,name:request.name,remote_path,url,status:"pending".into(),created_at:time,updated_at:time,error:None,error_code:None};
+        let item=QueueItem{id:id.clone(),source_id:request.source_id,name:request.name,remote_path,url,status:"pending".into(),created_at:time,updated_at:time,error:None,error_code:None,source_revision};
         let image_path=dir.join(format!("{id}.png"));write_private(&image_path,&bytes)?;if let Err(e)=ensure_thumbnail(&dir,&id){let _=fs::remove_file(&image_path);return Err(e)}
         jobs.insert(0,Job{item:item.clone(),settings,remote_name:Some(name)});
         if let Err(error)=persist(&dir,&jobs){let _=fs::remove_file(image_path);return Err(error)}
@@ -279,7 +281,7 @@ pub async fn ftp_start(id:String,window:tauri::WebviewWindow,app:tauri::AppHandl
             let j=jobs.iter_mut().find(|j|j.item.id==job.item.id).ok_or_else(||fail("FTP queue item disappeared."))?;
             j.item.error_code=result.as_ref().err().map(|e|e.code.to_owned());
             j.item.status=if result.is_ok(){"success"}else{"failed"}.into();j.item.error=result.err().map(|e|e.message);j.item.updated_at=now();
-            persist(&dir,&jobs)?;if jobs.iter().any(|j|j.item.id==job.item.id&&j.item.status=="success"){let _=finalize_success(&dir,&job.item.id);if job.item.remote_path.ends_with(".mp4"){crate::recording::forget_uploaded(&app,&job.item.source_id);}}Ok(())
+            persist(&dir,&jobs)?;if jobs.iter().any(|j|j.item.id==job.item.id&&j.item.status=="success"){let _=finalize_success(&dir,&job.item.id);if job.item.remote_path.ends_with(".mp4"){crate::recording::forget_uploaded(&app,&job.item.source_id,job.item.source_revision.as_deref());}}Ok(())
         })();
         if saved.is_err() { let _=app.emit_to("main","fershot-ftp-error","Transfer ended but its result could not be saved. Do not assume success; check the server and restart to recover the queue."); }
         let _=app.emit("fershot-ftp-updated",());
@@ -293,7 +295,7 @@ pub async fn ftp_remove(id:String,window:tauri::WebviewWindow,app:tauri::AppHand
 }
 pub fn recover(app:&tauri::AppHandle)->Result<(),NativeError>{
     let store=app.state::<FtpStore>();let _lock=store.0.lock().map_err(|_|fail("FTP store unavailable."))?;let dir=root(app)?;let mut jobs=load(&dir)?;let mut changed=false;
-    for j in &mut jobs{if j.item.status=="success"{let _=finalize_success(&dir,&j.item.id);if j.item.remote_path.ends_with(".mp4"){crate::recording::forget_uploaded(app,&j.item.source_id);}}if j.item.status=="uploading"{j.item.status="failed".into();j.item.error=Some("Transfer interrupted by app exit. Retry uses the original URL.".into());j.item.error_code=Some("ftp_interrupted".into());j.item.updated_at=now();changed=true;}}
+    for j in &mut jobs{if j.item.status=="success"{let _=finalize_success(&dir,&j.item.id);if j.item.remote_path.ends_with(".mp4"){crate::recording::forget_uploaded(app,&j.item.source_id,j.item.source_revision.as_deref());}}if j.item.status=="uploading"{j.item.status="failed".into();j.item.error=Some("Transfer interrupted by app exit. Retry uses the original URL.".into());j.item.error_code=Some("ftp_interrupted".into());j.item.updated_at=now();changed=true;}}
     if changed{persist(&dir,&jobs)?;diagnostics::record(app,LogArea::Ftp,LogEvent::Recovered,LogCode::None);}Ok(())
 }
 #[cfg(test)]
@@ -319,31 +321,31 @@ mod tests {
         let mut fixed=sample();fixed.remote_dir="/s/2613".into();migrate_profile_folder(&mut fixed);assert_eq!(fixed.remote_dir,"/s/2613");assert!(!fixed.monthly_folders);
     }
     #[test]fn upload_and_delete_reservations_are_mutually_exclusive_in_either_order(){
-        let settings=sample();let(remote_path,url)=target(&settings,"screenshot-123-1.png");let job=Job{settings,remote_name:None,item:QueueItem{id:"123-1".into(),source_id:"source".into(),name:"Test".into(),remote_path,url,status:"failed".into(),created_at:1,updated_at:1,error:None,error_code:None}};
+        let settings=sample();let(remote_path,url)=target(&settings,"screenshot-123-1.png");let job=Job{settings,remote_name:None,item:QueueItem{id:"123-1".into(),source_id:"source".into(),name:"Test".into(),remote_path,url,status:"failed".into(),created_at:1,updated_at:1,error:None,error_code:None,source_revision:None}};
         let mut jobs=vec![job];let mut deleting=std::collections::HashSet::new();reserve_delete(&jobs[0],&mut deleting).unwrap();assert!(reserve_upload(&mut jobs,&deleting,"123-1",2).is_err());assert_eq!(jobs[0].item.status,"failed");deleting.clear();reserve_upload(&mut jobs,&deleting,"123-1",2).unwrap();assert!(reserve_delete(&jobs[0],&mut deleting).is_err());assert!(deleting.is_empty());
     }
     fn sample()->Settings{Settings{host:"ftp.example.com".into(),port:21,username:"user".into(),remote_dir:"/images/a b".into(),monthly_folders:false,public_base_url:"https://cdn.example.com".into(),secure:true,naming_mode:NamingMode::Random,_retired_shared_flag:false}}
     #[test]fn library_reads_retained_success_pixels_without_network_and_rejects_symlinks(){
-        let dir=tempfile::tempdir().unwrap();let settings=sample();let(remote_path,url)=target(&settings,"screenshot-123-1.png");let job=Job{settings,remote_name:None,item:QueueItem{id:"123-1".into(),source_id:"source".into(),name:"Edited.png".into(),remote_path,url,status:"success".into(),created_at:1,updated_at:1,error:None,error_code:None}};persist(dir.path(),&[job]).unwrap();
+        let dir=tempfile::tempdir().unwrap();let settings=sample();let(remote_path,url)=target(&settings,"screenshot-123-1.png");let job=Job{settings,remote_name:None,item:QueueItem{id:"123-1".into(),source_id:"source".into(),name:"Edited.png".into(),remote_path,url,status:"success".into(),created_at:1,updated_at:1,error:None,error_code:None,source_revision:None}};persist(dir.path(),&[job]).unwrap();
         let mut encoded=std::io::Cursor::new(Vec::new());image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(2,2,image::Rgba([12,30,50,255]))).write_to(&mut encoded,image::ImageFormat::Png).unwrap();let png=encoded.into_inner();let path=dir.path().join("123-1.png");fs::write(&path,&png).unwrap();let(name,image)=library_image_at(dir.path(),"123-1").unwrap();assert_eq!(name,"Edited.png");assert_eq!((image.width,image.height),(2,2));assert!(library_image_at(dir.path(),"../123-1").is_err());
         #[cfg(unix)]{fs::remove_file(&path).unwrap();let original=dir.path().join("original.png");fs::write(&original,&png).unwrap();std::os::unix::fs::symlink(&original,&path).unwrap();assert!(library_image_at(dir.path(),"123-1").is_err());assert_eq!(fs::read(original).unwrap(),png);}
     }
     #[test]fn ftp_delete_wire_is_control_only_and_never_lists_or_uploads(){
         use std::{net::TcpListener,io::{BufRead,BufReader,Write},thread,time::Duration};let listener=TcpListener::bind("127.0.0.1:0").unwrap();let port=listener.local_addr().unwrap().port();
         let server=thread::spawn(move||{let(mut socket,_)=listener.accept().unwrap();socket.set_read_timeout(Some(Duration::from_secs(6))).unwrap();socket.write_all(b"220 Synthetic FTP\r\n").unwrap();let mut reader=BufReader::new(socket.try_clone().unwrap());let mut verbs=Vec::new();loop{let mut line=String::new();if reader.read_line(&mut line).unwrap()==0{break}let(verb,arg)=line.trim_end().split_once(' ').unwrap_or((line.trim_end(),""));verbs.push(verb.to_owned());let reply=match verb{"USER"=>"331 Password\r\n","PASS"=>"230 Logged in\r\n","PWD"=>"257 \"/\"\r\n","DELE"=>{assert_eq!(arg,"/images/a b/screenshot-123-1.png");"250 Deleted\r\n"},"QUIT"=>{socket.write_all(b"221 Bye\r\n").unwrap();break},_=>"200 OK\r\n"};socket.write_all(reply.as_bytes()).unwrap();}verbs});
-        let mut settings=sample();settings.host="127.0.0.1".into();settings.port=port;settings.secure=false;let(remote_path,url)=target(&settings,"screenshot-123-1.png");let job=Job{settings,remote_name:None,item:QueueItem{id:"123-1".into(),source_id:"source".into(),name:"fixture.png".into(),remote_path,url,status:"success".into(),created_at:1,updated_at:1,error:None,error_code:None}};let mut child=delete_command(&job).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();child.stdin.take().unwrap().write_all(b"user = \"synthetic:password\"\n").unwrap();let status=child.wait().unwrap();let verbs=server.join().unwrap();assert!(status.success());assert!(verbs.contains(&"DELE".into()));assert!(!verbs.iter().any(|v|["STOR","RETR","LIST","PASV","EPSV"].contains(&v.as_str())));
+        let mut settings=sample();settings.host="127.0.0.1".into();settings.port=port;settings.secure=false;let(remote_path,url)=target(&settings,"screenshot-123-1.png");let job=Job{settings,remote_name:None,item:QueueItem{id:"123-1".into(),source_id:"source".into(),name:"fixture.png".into(),remote_path,url,status:"success".into(),created_at:1,updated_at:1,error:None,error_code:None,source_revision:None}};let mut child=delete_command(&job).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();child.stdin.take().unwrap().write_all(b"user = \"synthetic:password\"\n").unwrap();let status=child.wait().unwrap();let verbs=server.join().unwrap();assert!(status.success());assert!(verbs.contains(&"DELE".into()));assert!(!verbs.iter().any(|v|["STOR","RETR","LIST","PASV","EPSV"].contains(&v.as_str())));
     }
     #[test]fn successful_upload_keeps_only_thumbnail_and_delete_uses_frozen_path(){
         let dir=tempfile::tempdir().unwrap();let mut bytes=std::io::Cursor::new(Vec::new());image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(300,200,image::Rgba([12,30,50,255]))).write_to(&mut bytes,image::ImageFormat::Png).unwrap();write_private(&dir.path().join("123-1.png"),&bytes.into_inner()).unwrap();finalize_success(dir.path(),"123-1").unwrap();assert!(!dir.path().join("123-1.png").exists());assert!(dir.path().join("123-1.thumb.png").exists());let raster=fershot_image_core::Raster::decode(&fs::read(dir.path().join("123-1.thumb.png")).unwrap()).unwrap();assert_eq!(raster.dimensions(),(128,85));
-        let settings=sample();let(remote_path,url)=target(&settings,"screenshot-123-1.png");let job=Job{settings,remote_name:None,item:QueueItem{id:"123-1".into(),source_id:"source".into(),name:"image.png".into(),remote_path,url,status:"success".into(),created_at:1,updated_at:1,error:None,error_code:None}};let command=delete_command(&job);let args=command.get_args().map(|s|s.to_string_lossy().to_string()).collect::<Vec<_>>();assert!(args.windows(2).any(|a|a==["--quote","DELE /images/a b/screenshot-123-1.png"]));assert!(args.windows(2).any(|a|a==["--config","-"]));assert!(!args.iter().any(|a|a.contains("password")));
+        let settings=sample();let(remote_path,url)=target(&settings,"screenshot-123-1.png");let job=Job{settings,remote_name:None,item:QueueItem{id:"123-1".into(),source_id:"source".into(),name:"image.png".into(),remote_path,url,status:"success".into(),created_at:1,updated_at:1,error:None,error_code:None,source_revision:None}};let command=delete_command(&job);let args=command.get_args().map(|s|s.to_string_lossy().to_string()).collect::<Vec<_>>();assert!(args.windows(2).any(|a|a==["--quote","DELE /images/a b/screenshot-123-1.png"]));assert!(args.windows(2).any(|a|a==["--config","-"]));assert!(!args.iter().any(|a|a.contains("password")));
     }
     #[test]fn predicted_target_is_stable_and_encoded(){let s=sample();assert!(validate(&s).is_ok());assert_eq!(target(&s,"a.png"),("/images/a b/a.png".into(),"https://cdn.example.com/images/a%20b/a.png".into()));assert_eq!(target(&s,"a.png"),target(&s,"a.png"));}
     #[test]fn reject_injection_and_path_escape(){for host in ["user@host","host/path","host\npassword","--config"]{let mut s=sample();s.host=host.into();assert!(validate(&s).is_err());}for path in ["../x","/a/../b","/x\r\nDELE a"]{let mut s=sample();s.remote_dir=path.into();assert!(validate(&s).is_err());}assert!(valid_id("../secret").is_err());}
-    #[test]fn queue_persistence_keeps_frozen_target_without_secrets(){let dir=tempfile::tempdir().unwrap();let s=sample();let (remote_path,url)=target(&s,"screenshot-123-1.png");let job=Job{settings:s,remote_name:None,item:QueueItem{id:"123-1".into(),source_id:"source".into(),name:"test.png".into(),remote_path,url,status:"pending".into(),created_at:1,updated_at:1,error:None,error_code:None}};persist(dir.path(),&[job]).unwrap();let jobs=load(dir.path()).unwrap();assert_eq!(jobs[0].item.url,"https://cdn.example.com/images/a%20b/screenshot-123-1.png");assert!(!fs::read_to_string(dir.path().join("queue.json")).unwrap().contains("password"));}
+    #[test]fn queue_persistence_keeps_frozen_target_without_secrets(){let dir=tempfile::tempdir().unwrap();let s=sample();let (remote_path,url)=target(&s,"screenshot-123-1.png");let job=Job{settings:s,remote_name:None,item:QueueItem{id:"123-1".into(),source_id:"source".into(),name:"test.png".into(),remote_path,url,status:"pending".into(),created_at:1,updated_at:1,error:None,error_code:None,source_revision:None}};persist(dir.path(),&[job]).unwrap();let mut jobs=load(dir.path()).unwrap();assert_eq!(jobs[0].item.url,"https://cdn.example.com/images/a%20b/screenshot-123-1.png");assert!(!fs::read_to_string(dir.path().join("queue.json")).unwrap().contains("password"));assert!(jobs[0].item.source_revision.is_none());jobs[0].item.source_revision=Some("1-2-3-4".into());persist(dir.path(),&jobs).unwrap();assert_eq!(load(dir.path()).unwrap()[0].item.source_revision.as_deref(),Some("1-2-3-4"));jobs[0].item.source_revision=Some("invalid/snapshot".into());persist(dir.path(),&jobs).unwrap();assert!(load(dir.path()).is_err());}
     #[test]fn malformed_queue_is_preserved(){let dir=tempfile::tempdir().unwrap();fs::write(dir.path().join("queue.json"),b"bad").unwrap();assert!(load(dir.path()).is_err());assert_eq!(fs::read(dir.path().join("queue.json")).unwrap(),b"bad");}
     #[test]fn transport_is_bounded_and_never_puts_password_in_arguments(){
         let settings=sample();let (remote_path,url)=target(&settings,"screenshot-123-1.png");
-        let job=Job{settings,remote_name:None,item:QueueItem{id:"123-1".into(),source_id:"source".into(),name:"a.png".into(),remote_path,url,status:"pending".into(),created_at:1,updated_at:1,error:None,error_code:None}};
+        let job=Job{settings,remote_name:None,item:QueueItem{id:"123-1".into(),source_id:"source".into(),name:"a.png".into(),remote_path,url,status:"pending".into(),created_at:1,updated_at:1,error:None,error_code:None,source_revision:None}};
         let command=transport_command(&job,Path::new("/private/retry.png"),PassiveMode::Pasv);
         let args:Vec<_>=command.get_args().map(|a|a.to_string_lossy().into_owned()).collect();
         assert_eq!(args[0],"--disable");assert!(args.windows(2).any(|v|v==["--config","-"]));assert!(args.windows(2).any(|v|v==["--proto","=ftp"]));assert!(args.contains(&"--ssl-reqd".into()));assert!(args.contains(&"ftp://ftp.example.com:21/%2Fimages/a%20b/screenshot-123-1.png".into()));assert!(!args.iter().any(|a|a.contains("user:") || a.contains("password")));
@@ -357,7 +359,7 @@ mod tests {
     }
     #[test]fn old_settings_and_random_jobs_remain_readable(){
         let dir=tempfile::tempdir().unwrap();let settings=sample();let (remote_path,url)=target(&settings,"screenshot-123-1.png");
-        let job=Job{settings,remote_name:None,item:QueueItem{id:"123-1".into(),source_id:"source".into(),name:"old.png".into(),remote_path,url,status:"pending".into(),created_at:1,updated_at:1,error:None,error_code:None}};
+        let job=Job{settings,remote_name:None,item:QueueItem{id:"123-1".into(),source_id:"source".into(),name:"old.png".into(),remote_path,url,status:"pending".into(),created_at:1,updated_at:1,error:None,error_code:None,source_revision:None}};
         let mut value=serde_json::to_value(vec![job]).unwrap();
         value[0].as_object_mut().unwrap().remove("remoteName");
         value[0]["settings"].as_object_mut().unwrap().remove("namingMode");
@@ -384,7 +386,7 @@ mod tests {
         assert_ne!(reserve_timestamp_name(dir.path(),&[],second-3600).unwrap(),first);
         let mut settings=sample();settings.naming_mode=NamingMode::Timestamp;
         let (remote_path,url)=target(&settings,&first);
-        let job=Job{settings,remote_name:Some(first.clone()),item:QueueItem{id:"123-1".into(),source_id:"source".into(),name:"image.png".into(),remote_path,url,status:"failed".into(),created_at:1,updated_at:1,error:None,error_code:None}};
+        let job=Job{settings,remote_name:Some(first.clone()),item:QueueItem{id:"123-1".into(),source_id:"source".into(),name:"image.png".into(),remote_path,url,status:"failed".into(),created_at:1,updated_at:1,error:None,error_code:None,source_revision:None}};
         persist(dir.path(),&[job]).unwrap();
         let before=load(dir.path()).unwrap()[0].item.url.clone();
         let mut edited_settings=sample();edited_settings.naming_mode=NamingMode::Random;edited_settings.remote_dir="/new".into();
@@ -401,7 +403,7 @@ mod tests {
     #[test]fn config_credentials_are_quoted(){assert_eq!(quoted("u:p\\\"x"),"\"u:p\\\\\\\"x\"");}
     #[test]fn passive_negotiation_fallback_is_injected_and_keeps_frozen_target(){
         let settings=sample();let (remote_path,url)=target(&settings,"screenshot-123-1.png");
-        let job=Job{settings,remote_name:None,item:QueueItem{id:"123-1".into(),source_id:"source".into(),name:"a.png".into(),remote_path,url,status:"pending".into(),created_at:1,updated_at:1,error:None,error_code:None}};
+        let job=Job{settings,remote_name:None,item:QueueItem{id:"123-1".into(),source_id:"source".into(),name:"a.png".into(),remote_path,url,status:"pending".into(),created_at:1,updated_at:1,error:None,error_code:None,source_revision:None}};
         let mut modes=Vec::new();
         transfer_with(&job,Path::new("/synthetic.png"),"synthetic-secret",|same,path,_,mode|{
             assert_eq!(same.item.url,job.item.url);assert_eq!(path,Path::new("/synthetic.png"));modes.push(mode);
@@ -456,7 +458,7 @@ mod tests {
         });
         let mut settings=sample();settings.host="127.0.0.1".into();settings.port=port;settings.secure=false;
         let (remote_path,url)=target(&settings,"screenshot-123-1.png");
-        let job=Job{settings,remote_name:None,item:QueueItem{id:"123-1".into(),source_id:"source".into(),name:"fixture.png".into(),remote_path,url,status:"pending".into(),created_at:1,updated_at:1,error:None,error_code:None}};
+        let job=Job{settings,remote_name:None,item:QueueItem{id:"123-1".into(),source_id:"source".into(),name:"fixture.png".into(),remote_path,url,status:"pending".into(),created_at:1,updated_at:1,error:None,error_code:None,source_revision:None}};
         let dir=tempfile::tempdir().unwrap();let image=dir.path().join("synthetic.png");let expected=b"synthetic frozen PNG bytes";fs::write(&image,expected).unwrap();
         let result=transfer(&job,&image,"synthetic-password");let (verbs,paths,uploaded)=server.join().unwrap();
         result.unwrap();assert!(verbs.contains(&"PASV".into()));assert!(!verbs.contains(&"EPSV".into()));assert!(paths.first().is_some_and(|path|path.starts_with('/')));let resolved=paths.iter().map(|path|path.trim_matches('/')).filter(|path|!path.is_empty()).collect::<Vec<_>>().join("/");assert_eq!(resolved,"images/a b");assert_eq!(uploaded,expected);
@@ -552,7 +554,8 @@ pub fn ensure_update_idle(app:&tauri::AppHandle)->Result<(),NativeError>{let sto
   let store=app.state::<FtpStore>();let _lock=store.0.lock().map_err(|_|fail("FTP store unavailable."))?;let dir=root(&app)?;let settings=settings_load(&dir)?.ok_or_else(||fail("Configure FTP in Settings before uploading."))?;let mut queue=load(&dir)?;if queue.len()>=256{return Err(fail("FTP queue is full."))}
   let used:u64=fs::read_dir(&dir).map_err(|_|fail("Cannot inspect FTP retry cache."))?.filter_map(Result::ok).filter_map(|e|e.metadata().ok()).map(|m|m.len()).sum();if used.saturating_add(size)>2*1024*1024*1024{return Err(fail("Video retry cache reached 2 GiB. Remove old pending entries first."))}
   let id=fresh_id();let time=now();let name=match settings.naming_mode{NamingMode::Random=>format!("recording-{id}.mp4"),NamingMode::Timestamp=>reserve_timestamp_name_for(&dir,&queue,(time/1000)as i64,"mp4")?};let date=chrono::DateTime::from_timestamp_millis(time as i64).ok_or_else(||fail("System time unavailable."))?.with_timezone(&chrono::Local);let settings=freeze_destination(settings,&date);let(remote_path,url)=target(&settings,&name);
-  let item=QueueItem{id:id.clone(),source_id:prepared.doc.clip.id,name:prepared.doc.clip.name,remote_path,url,status:"pending".into(),created_at:time,updated_at:time,error:None,error_code:None};
+  let source_revision=Some(crate::recording::document_revision(&prepared.doc));
+  let item=QueueItem{id:id.clone(),source_id:prepared.doc.clip.id,name:prepared.doc.clip.name,remote_path,url,status:"pending".into(),created_at:time,updated_at:time,error:None,error_code:None,source_revision};
   let video_path=dir.join(format!("{id}.mp4"));let mut options=fs::OpenOptions::new();options.write(true).create_new(true);#[cfg(unix)]{use std::os::unix::fs::OpenOptionsExt;options.mode(0o600);}let mut output=options.open(&video_path).map_err(|_|fail("Cannot freeze upload video."))?;let mut input=fs::File::open(prepared.path).map_err(|_|fail("Cannot read exported video."))?;if std::io::copy(&mut input,&mut output).and_then(|_|output.sync_all()).is_err(){let _=fs::remove_file(&video_path);return Err(fail("Cannot freeze upload video."))}
   let poster=prepared.poster.strip_prefix("data:image/png;base64,").ok_or_else(||fail("Video thumbnail is unavailable."))?;let thumb=decode_input(poster)?.encode(ExportFormat::Png).map_err(|_|fail("Cannot freeze video thumbnail."))?;let thumb_path=dir.join(format!("{id}.thumb.png"));if let Err(error)=write_private(&thumb_path,&thumb){let _=fs::remove_file(&video_path);return Err(error)}queue.insert(0,Job{item:item.clone(),settings,remote_name:Some(name)});if let Err(error)=persist(&dir,&queue){let _=fs::remove_file(video_path);let _=fs::remove_file(thumb_path);return Err(error)}let _=app.emit("fershot-ftp-updated",());Ok(item)
  }).await.map_err(|_|fail("Video enqueue stopped."))?
@@ -597,7 +600,7 @@ fn video_preview(app:&tauri::AppHandle,id:&str,revision:Option<u64>,force:bool)-
 #[cfg(test)]mod video_queue_tests{
  use super::*;
  #[test]fn video_queue_target_roundtrips_and_cleanup_keeps_only_thumbnail(){
-  let dir=tempfile::tempdir().unwrap();let settings=Settings{host:"ftp.example.invalid".into(),port:21,username:"synthetic".into(),remote_dir:"/s".into(),monthly_folders:false,public_base_url:"https://cdn.example.invalid".into(),secure:true,naming_mode:NamingMode::Random,_retired_shared_flag:false};let name="recording-123-1.mp4";let(remote_path,url)=target(&settings,name);let item=QueueItem{id:"123-1".into(),source_id:"video-1".into(),name:"Movie.mp4".into(),remote_path,url,status:"pending".into(),created_at:1,updated_at:1,error:None,error_code:None};let job=Job{item,settings,remote_name:Some(name.into())};persist(dir.path(),&[job]).unwrap();let read=load(dir.path()).unwrap();assert_eq!(read[0].item.url,"https://cdn.example.invalid/s/recording-123-1.mp4");
+  let dir=tempfile::tempdir().unwrap();let settings=Settings{host:"ftp.example.invalid".into(),port:21,username:"synthetic".into(),remote_dir:"/s".into(),monthly_folders:false,public_base_url:"https://cdn.example.invalid".into(),secure:true,naming_mode:NamingMode::Random,_retired_shared_flag:false};let name="recording-123-1.mp4";let(remote_path,url)=target(&settings,name);let item=QueueItem{id:"123-1".into(),source_id:"video-1".into(),name:"Movie.mp4".into(),remote_path,url,status:"pending".into(),created_at:1,updated_at:1,error:None,error_code:None,source_revision:None};let job=Job{item,settings,remote_name:Some(name.into())};persist(dir.path(),&[job]).unwrap();let read=load(dir.path()).unwrap();assert_eq!(read[0].item.url,"https://cdn.example.invalid/s/recording-123-1.mp4");
   fs::write(dir.path().join("123-1.mp4"),b"synthetic MP4 payload").unwrap();let image=image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(2,2,image::Rgba([0,0,0,255])));let mut png=std::io::Cursor::new(Vec::new());image.write_to(&mut png,image::ImageFormat::Png).unwrap();fs::write(dir.path().join("123-1.thumb.png"),png.into_inner()).unwrap();finalize_success(dir.path(),"123-1").unwrap();assert!(!dir.path().join("123-1.mp4").exists());assert!(dir.path().join("123-1.thumb.png").exists());
  }
  #[test]fn timestamp_names_reserve_video_extension_without_modifying_image_names(){let dir=tempfile::tempdir().unwrap();let movie=reserve_timestamp_name_for(dir.path(),&[],1794556800,"mp4").unwrap();let image=reserve_timestamp_name(dir.path(),&[],1794556800).unwrap();assert!(movie.ends_with(".mp4"));assert!(image.ends_with(".png"));assert_ne!(&movie[..9],&image[..9]);}

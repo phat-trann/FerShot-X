@@ -6096,6 +6096,26 @@
       "shared_claim": "root-wiring",
       "owned_paths": "Accepted C193 snapshots; synchronized product metadata; docs/releases/1.6.3.md; docs/agents/codex/C194-publication.md; normal main commit/push",
       "inputs": "User explicitly requests pushing completed C193"
+    },
+    {
+      "id": "C195",
+      "agent": "codex",
+      "title": "Capture foreground delivery with Settings and Library open",
+      "state": "READY",
+      "work_kind": "integration",
+      "shared_claim": "root-wiring",
+      "owned_paths": "src/Workspace.tsx; src-tauri/src/imaging.rs; tests/e2e/codex-v1-editor.spec.ts; docs/agents/codex/C195-capture-presentation.md",
+      "inputs": "User reports first capture remains hidden until a second action"
+    },
+    {
+      "id": "C196",
+      "agent": "codex",
+      "title": "Publish first-capture presentation fix as 1.6.4",
+      "state": "READY",
+      "work_kind": "integration",
+      "shared_claim": "root-wiring",
+      "owned_paths": "Accepted C195 snapshots; product metadata; release documentation; normal main push",
+      "inputs": "User requests push"
     }
   ],
   "allocation": "Codex sole active client; external Antigravity and Copilot inactive; preserve historical authorship.",
@@ -6290,7 +6310,9 @@
       "C191",
       "C192",
       "C193",
-      "C194"
+      "C194",
+      "C195",
+      "C196"
     ],
     "copilot": []
   },

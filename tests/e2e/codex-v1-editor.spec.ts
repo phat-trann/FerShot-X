@@ -281,6 +281,15 @@ for(const hidden of [false,true])test(`area capture presents a new loading canva
  await expect(page.locator(".editor-source-loading")).toHaveCount(0);await expect.poll(()=>page.locator(".konvajs-content canvas").first().evaluate((canvas:HTMLCanvasElement)=>Array.from(canvas.getContext("2d")!.getImageData(4,4,1,1).data))).toEqual([18,184,52,255]);expect(await calls(page,"show_editor")).toHaveLength(2);
 });
 
+test("hidden capture presents its committed canvas while animation frames are suspended",async({page})=>{
+ await openImage(page,false);await expect.poll(()=>calls(page,"show_editor")).toHaveLength(1);
+ await page.evaluate(()=>{window.requestAnimationFrame=()=>0;});
+ await deferCaptureDecode(page,true);
+ await expect.poll(()=>calls(page,"show_editor")).toHaveLength(2);
+ expect(await calls(page,"capture_image")).toHaveLength(1);
+ expect(await page.evaluate(()=>(window as any).__PRESENTED_LOADING__)).toEqual([{pixel:[0,0,0,0],loading:true}]);
+});
+
 for(const cancel of ["next capture","close"])test(`deferred capture presentation cannot reopen after ${cancel}`,async({page})=>{
  await openImage(page,false);await expect.poll(()=>calls(page,"show_editor")).toHaveLength(1);await deferCaptureDecode(page,false);
  await expect(page.locator(".editor-source-loading")).toBeVisible();

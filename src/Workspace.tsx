@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import {lazy,Suspense} from "react";
 import type {VideoDocument} from "./features/recording/model";
 import type {VideoActions} from "./features/recording/VideoWorkspace";
@@ -265,7 +266,8 @@ export default function Workspace() {
       }catch(error){if(queued)automaticUploads.current.delete(queued);addDocument(captured,true);throw error;}
       return;
     }
-    addDocument(captured, true);
+    // Commit the fresh canvas even when WebKit has suspended foreground painting.
+    flushSync(() => addDocument(captured, true));
     if (!mounted.current) return;
     setCapturePreviewId(null); setEditing(true);  
     setNotice("Capture ready to edit. Press ⌘S to upload.");

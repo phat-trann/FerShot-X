@@ -1,5 +1,13 @@
 # Agent instructions
 
+## C196 authorized 1.6.4 publication (2026-12-01)
+
+User requests pushing C195. Publish its accepted first-capture foreground corrections as synchronized 1.6.4 through normal main push. Preserve existing signing/updater workflow, media, credentials and permissions. Verify snapshots and release metadata; no local bundle or live OS actions. Finish after confirmed push without waiting for CI. Installed multi-window acceptance remains separate.
+
+## C195 first-capture Edit presentation (2026-12-01)
+
+Commit the new capture canvas synchronously before foreground presentation. Successful foreground capture must not restore Settings/Library over the pending Edit; Cancel, failure and background capture restore previous views. Preserve existing sizing, stale-document guards and immediate upload. Validate with fake capture and window policies only. Keep 1.6.3 and defer commit/push; installed multi-window acceptance remains pending.
+
 ## C194 user-authorized 1.6.3 publication (2026-11-30)
 
 User accepts C193 and requests push. Publish the accepted Copy Text global shortcut and Lucide scan-text menu icon as synchronized 1.6.3 through normal main commit/push. Verify accepted snapshots and version-dependent updater/release checks. Preserve existing Apple Silicon signing/updater configuration, credentials, permissions, media and historical releases. No local app bundle or live OS/server actions. Finish at confirmed push without waiting for CI publication; installed shortcut/menu acceptance remains separate.

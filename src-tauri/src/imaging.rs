@@ -166,6 +166,8 @@ pub async fn process_image(
 // Successful capture presentation belongs to the renderer after its new canvas is painted.
 fn restore_after_capture(was_visible:bool,captured:bool,_background:bool)->bool { was_visible&&!captured }
 
+fn restore_secondary_after_capture(captured:bool,background:bool)->bool { !captured||background }
+
 struct RestoreWindow {
     window: tauri::WebviewWindow,
     was_visible: bool,
@@ -175,7 +177,9 @@ struct RestoreWindow {
 }
 impl Drop for RestoreWindow {
     fn drop(&mut self) {
-        for window in &self.other_windows { let _=window.show(); }
+        if restore_secondary_after_capture(self.captured,self.background) {
+            for window in &self.other_windows { let _=window.show(); }
+        }
         if restore_after_capture(self.was_visible,self.captured,self.background) {
             let _ = self.window.unminimize();
             let _ = self.window.show();
@@ -659,4 +663,9 @@ pub async fn copy_text(window: tauri::WebviewWindow, jobs: tauri::State<'_, Nati
         #[cfg(not(target_os = "macos"))]
         { let _ = request; Err(NativeError::new("unsupported", "Text copy currently requires macOS.")) }
     }).await.map_err(|_| NativeError::new("worker_failed", "Text copy stopped unexpectedly."))?
+}
+
+#[cfg(test)] mod capture_secondary_restore_tests {
+ #[test] fn foreground_success_does_not_resurrect_settings_or_library() { assert!(!super::restore_secondary_after_capture(true,false)); }
+ #[test] fn cancel_failure_and_background_capture_restore_previous_views() { for (captured,background) in [(false,false),(false,true),(true,true)] { assert!(super::restore_secondary_after_capture(captured,background)); } }
 }

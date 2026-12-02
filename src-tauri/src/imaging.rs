@@ -240,7 +240,14 @@ async fn capture_with_region(mode: Mode,
             "Screen capture is currently supported on macOS only.",
         ));
     }
-    let guard = jobs.acquire_soon(std::time::Duration::from_secs(3)).await?;
+    let waiting = std::time::Instant::now();
+    let guard = jobs.acquire_soon(std::time::Duration::from_secs(3)).await;
+    let waited = waiting.elapsed().as_millis() as u64;
+    // A capture that had to wait for (or gave up on) another native job is the "slow/nothing happened" suspect.
+    if waited >= 300 || guard.is_err() {
+        crate::diagnostics::signal(window.app_handle(), crate::diagnostics::Area::Capture, crate::diagnostics::Code::Busy, "capture_job_wait", crate::diagnostics::Stage::JobWait, waited, None);
+    }
+    let guard = guard?;
     crate::recording::ensure_idle(window.app_handle())?;
     let area_topology = if matches!(mode, Mode::Area) { Some(crate::area_capture::topology(&window)?) } else { None };
     let fullscreen_display=if matches!(mode,Mode::Fullscreen){Some(crate::display_capture::under_pointer()?)}else{None};

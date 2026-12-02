@@ -59,7 +59,8 @@ pub fn run() {
             diagnostics::start_cleanup(_app.handle());
             diagnostics::record(_app.handle(),diagnostics::Area::App,diagnostics::Event::Started,diagnostics::Code::None);
             if let Err(error) = ftp::recover(_app.handle()) { let _ = tauri::Emitter::emit_to(_app.handle(), "main", "fershot-ftp-error", error.message); }
-            recording::recover_history(_app.handle());
+            // Startup maintenance waits so a first capture right after launch has the machine to itself.
+            { let handle = _app.handle().clone(); std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_secs(20)); recording::recover_history(&handle); }); }
             #[cfg(feature = "native-acceptance")] acceptance::setup(_app)?;
             Ok(())
         })

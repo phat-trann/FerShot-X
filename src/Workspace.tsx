@@ -15,7 +15,7 @@ import { EditorToolbarProvider,EditorToolStrip,EditorTool } from "./components/E
 import { EditorImageStatus } from "./components/EditorImageStatus";
 import { WindowTitleBar } from "./components/WindowTitleBar";
 import { mapItem } from "./features/editor/konva/model";
-import {captureScrollResult} from "./platform/native";
+import {captureScrollResult,scrollPartialMessage} from "./platform/native";
 import {Copy,Save,CloudUpload,Undo2,X} from "lucide-react";
 import { fitEditorWindow } from "./platform/library";
 import { takeEditorImage,showEditor,listenLibrary,previewCapturedText } from "./platform/library";
@@ -128,16 +128,33 @@ export default function Workspace() {
     for (const item of ftpQueue.items) if (item.status === "success"&&!item.remotePath.endsWith(".mp4")) void localHistory.forget(item.sourceId,item.sourceRevision).catch(()=>{});
   }, [ftpQueue.items, localHistory.forget]);
 
-  const pendingPresentation=useRef<{id:string;requestId?:string;sized:boolean;prepared:boolean;painted:boolean;fallback:boolean;timer?:ReturnType<typeof setTimeout>}|null>(null);
-  function clearPresentation(){const pending=pendingPresentation.current;if(pending?.timer!==undefined)clearTimeout(pending.timer);pendingPresentation.current=null;}
-  useEffect(()=>{const start=()=>clearPresentation();window.addEventListener("fershot-capture-starting",start);return()=>{window.removeEventListener("fershot-capture-starting",start);clearPresentation();};},[]);
+  const pendingPresentation=useRef<{id:string;requestId?:string;sized:boolean;prepared:boolean;painted:boolean;fallback:boolean;timer?:ReturnType<typeof setTimeout>;watchdog?:ReturnType<typeof setTimeout>;stallReported?:boolean}|null>(null);
+  function clearPresentation(){const pending=pendingPresentation.current;if(pending?.timer!==undefined)clearTimeout(pending.timer);if(pending?.watchdog!==undefined)clearTimeout(pending.watchdog);pendingPresentation.current=null;}
+  /** A capture whose Edit never appeared: log which step it was still waiting for (no content). */
+  function reportStalledPresentation(){
+    const pending=pendingPresentation.current,timing=presentationTiming.current;if(!pending||pending.stallReported||timing?.id!==pending.id)return;pending.stallReported=true;
+    const stage=!pending.prepared?"image_decode":!pending.sized?"window_geometry":"window_show";
+    recordDiagnostic("image","failed","window_failed",{operation:"capture_present_stalled",durationMs:Math.round(performance.now()-timing.returned),stage});
+  }
+  useEffect(()=>{const start=()=>{reportStalledPresentation();clearPresentation();};window.addEventListener("fershot-capture-starting",start);return()=>{window.removeEventListener("fershot-capture-starting",start);clearPresentation();};},[]);
+  /** Capture-to-Edit phase timestamps; only a slow presentation (no content) is logged. */
+  const presentationTiming=useRef<{id:string;returned:number;prepared:number;sized?:number}|null>(null);
+  function reportSlowPresentation(id:string){
+    const timing=presentationTiming.current;if(!timing||timing.id!==id)return;presentationTiming.current=null;
+    const shown=performance.now(),sized=timing.sized??timing.prepared,total=shown-timing.returned;
+    if(total<1500)return;
+    const phases=[["image_decode",timing.prepared-timing.returned],["window_geometry",sized-timing.prepared],["window_show",shown-sized]] as const;
+    const slowest=phases.reduce((a,b)=>b[1]>a[1]?b:a);
+    recordDiagnostic("image","failed","other",{operation:"capture_present",durationMs:Math.round(total),stage:slowest[0]});
+  }
   function presentDocument(id:string,part:"sized"|"prepared"|"painted"|"fallback"){
     const pending=pendingPresentation.current;if(!mounted.current||closeAfterOperation.current||pending?.id!==id)return;
+    if(part==="sized"&&presentationTiming.current?.id===id)presentationTiming.current.sized=performance.now();
     pending[part]=true;
     if(!pending.sized||!pending.prepared)return;
     // A hidden or background WKWebView can defer painting, frames and timers until it is shown, so only a
     // focused, visible Edit waits for paint. Its newly committed, empty canvas is safe to present with a loading overlay.
-    if(pending.painted||pending.fallback||!pageRendersFrames()){clearPresentation();const revision=sessionRevision.current;void showEditor(pending.requestId).catch(()=>{if(mounted.current&&sessionRevision.current===revision)setError("Edit could not be opened. Retry from Library; the image is retained.");});}
+    if(pending.painted||pending.fallback||!pageRendersFrames()){clearPresentation();const revision=sessionRevision.current;void showEditor(pending.requestId).then(()=>reportSlowPresentation(id)).catch(()=>{if(mounted.current&&sessionRevision.current===revision)setError("Edit could not be opened. Retry from Library; the image is retained.");});}
     else if(pending.timer===undefined)pending.timer=setTimeout(()=>presentDocument(id,"fallback"),250);
   }
   function retireUnusedImages(){
@@ -272,7 +289,11 @@ export default function Workspace() {
       return;
     }
     // Commit the fresh canvas even when WebKit has suspended foreground painting.
+    const returned=performance.now();
     flushSync(() => addDocument(captured, true));
+    presentationTiming.current={id:captured.id,returned,prepared:performance.now()};
+    // Throttled pages may run this late, but the next capture also reports a still-pending presentation.
+    if(pendingPresentation.current?.id===captured.id)pendingPresentation.current.watchdog=setTimeout(reportStalledPresentation,5000);
     if (!mounted.current) return;
     setCapturePreviewId(null); setEditing(true);  
     setNotice("Capture ready to edit. Press ⌘S to upload.");
@@ -305,15 +326,21 @@ export default function Workspace() {
     },true);
   }
 
+  /** Log a capture action this window dropped, so "pressed but nothing happened" can be explained. */
+  function ignoredAction(action:unknown,code:"busy"|"recording_failed"|"forbidden_window"|"invalid_input"){
+    if(typeof action==="string"&&(action.startsWith("capture-")||action==="ocr-capture"||action==="record-screen"||action==="record-area"))recordDiagnostic("capture","failed",code,{operation:"global_shortcut",stage:"action_ignored"});
+  }
   globalAction.current = (action, fromMenu = false) => {
-    if(recordingBusy.current&&typeof action==="string"&&(action.startsWith("capture-")||action==="ocr-capture"||action==="record-screen"||action==="record-area"))return;
+    if(recordingBusy.current&&typeof action==="string"&&(action.startsWith("capture-")||action==="ocr-capture"||action==="record-screen"||action==="record-area")){ignoredAction(action,"recording_failed");return;}
     if(action==="record-screen"||action==="record-area"){if(busyRef.current||scrollActive)return;void operate(async()=>{recordingBusy.current=true;window.dispatchEvent(new Event("fershot-capture-starting"));try{await startRecording(action==="record-area"?"area":"fullscreen");}catch(error){recordingBusy.current=false;window.dispatchEvent(new Event("fershot-editor-presented"));throw error;}},true);return;}
     if(videoDocument&&videoActions.current&&typeof action==="string"&&["image-copy","image-save","image-upload"].includes(action)){if(action==="image-copy")videoActions.current.copy();else if(action==="image-save")videoActions.current.save();else videoActions.current.upload();return;}
 
     if(action==="capture-upload-setting-failed"){setError("Automatic upload mode could not be saved. Please retry from the tray menu.");return;}
     if (action === "startup-failed") { setError("Launch at Startup could not be changed. Check Settings and retry."); return; }
     const focused = document.activeElement;
-    if (busyRef.current || document.querySelector('[aria-modal="true"]') || scrollActive || (!fromMenu && document.hasFocus() && focused instanceof HTMLElement && (focused.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(focused.tagName)))) return;
+    if (busyRef.current || scrollActive) { ignoredAction(action,"busy"); return; }
+    if (document.querySelector('[aria-modal="true"]')) { ignoredAction(action,"forbidden_window"); return; }
+    if (!fromMenu && document.hasFocus() && focused instanceof HTMLElement && (focused.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(focused.tagName))) { ignoredAction(action,"invalid_input"); return; }
     if (action === "capture-fullscreen") capture("fullscreen");
     else if(action==="ocr-capture"){
       void operate(async()=>{
@@ -344,7 +371,7 @@ export default function Workspace() {
     else if (fromMenu && action === "image-upload") upload();
   };
 
-  function scrollCapture(){void operate(async()=>{try{const instant=await captureUploadMode();const result=await captureScrollResult(instant);await finishCapture({image:result.image,displayScale:null},instant&&!result.partial);if(result.partial)setPartialScroll({id:result.image.id,message:`Partial scroll capture: kept ${result.acceptedFrames} of ${result.capturedFrames} frames. Try a smaller region or slower speed.`});}catch(error){if(!(error instanceof NativeOperationError&&error.code==="cancelled"))await showEditor();throw error;}},true);}
+  function scrollCapture(){void operate(async()=>{try{const instant=await captureUploadMode();const result=await captureScrollResult(instant);await finishCapture({image:result.image,displayScale:null},instant&&!result.partial);if(result.partial)setPartialScroll({id:result.image.id,message:scrollPartialMessage(result)});}catch(error){if(!(error instanceof NativeOperationError&&error.code==="cancelled"))await showEditor();throw error;}},true);}
 
   function repeatArea() {
     if (busyRef.current || scrollActive || !hasRepeatArea) return;

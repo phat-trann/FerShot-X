@@ -76,20 +76,31 @@ pub(crate) fn recover_history(app:&tauri::AppHandle){
 
 #[cfg(target_os="macos")]
 fn maintain_history(app:&tauri::AppHandle,state:&RecordingStore)->Result<(),NativeError>{
- let _guard=app.state::<NativeJobs>().acquire()?;
+ let started=std::time::Instant::now();
+ let result=maintain_history_pass(app,state);
+ // Long passes hold the recording documents lock; log them so slow startup or Library work can be traced.
+ let elapsed=started.elapsed().as_millis()as u64;if elapsed>=1000{crate::diagnostics::signal(app,crate::diagnostics::Area::Capture,crate::diagnostics::Code::Other,"recording_maintenance",crate::diagnostics::Stage::Maintenance,elapsed,None);}
+ result
+}
+#[cfg(target_os="macos")]
+fn maintain_history_pass(app:&tauri::AppHandle,state:&RecordingStore)->Result<(),NativeError>{
  let _documents=state.documents.lock().map_err(|_|failed())?;
  let mut pinned=state.preview_pins.lock().map_err(|_|failed())?.keys().cloned().collect::<std::collections::HashSet<_>>();
  pinned.extend(state.pending.lock().map_err(|_|failed())?.iter().map(|video|video.id.clone()));
  pinned.extend(state.editors.lock().map_err(|_|failed())?.values().cloned());
+ // Scanning and recovery only touch inactive files under the documents lock; they must never hold
+ // NativeJobs, or a user capture started meanwhile would wait or fail while Edit is hidden.
  let mut changed=storage::recover(app).unwrap_or(0)>0;
- changed|=storage::prune(app,&pinned).unwrap_or(0)>0;
+ let expired=storage::expired_ids(app,&pinned).unwrap_or_default();
  let mut uploaded=state.uploaded.lock().map_err(|_|failed())?;
- uploaded.retain(|(id,revision)|{
-  if pinned.contains(id){return true}
-  // A completed older export never owns edits saved after its frozen snapshot.
-  if !storage::read_light(app,id).is_ok_and(|doc|uploaded_snapshot_matches(&doc,revision)){return false}
-  if storage::remove(app,id).is_err(){true}else{changed=true;false}
- });
+ // A completed older export never owns edits saved after its frozen snapshot.
+ uploaded.retain(|(id,revision)|pinned.contains(id)||storage::read_light(app,id).is_ok_and(|doc|uploaded_snapshot_matches(&doc,revision)));
+ let exported=uploaded.iter().filter(|(id,_)|!pinned.contains(id)).cloned().collect::<Vec<_>>();
+ // Deleting media must not race an export or copy. If one is running, defer deletions to a later pass.
+ if (!expired.is_empty()||!exported.is_empty())&&let Ok(_job)=app.state::<NativeJobs>().acquire(){
+  changed|=storage::remove_all(app,&expired)>0;
+  for entry in exported{if storage::remove(app,&entry.0).is_ok(){uploaded.remove(&entry);changed=true;}}
+ }
  if changed{let _=app.emit_to("library","fershot-library-updated","video");}
  Ok(())
 }

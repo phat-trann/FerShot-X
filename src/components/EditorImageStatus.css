@@ -119,3 +119,7 @@
 .workspace.editor-window .editor-fit-marker[data-slot=button] { position: absolute; top: 4px; transform: translateX(-50%); width: 32px; min-width: 32px; height: 24px; min-height: 24px; padding: 0; border: .5px solid var(--selection-border); border-radius: 12px 12px 7px 7px; background: var(--accent); color: white; font: 600 11px/1 var(--font-ui); cursor: pointer; }
 .editor-fit-marker::after { content: ""; position: absolute; left: 50%; bottom: -4px; width: 7px; height: 7px; transform: translateX(-50%) rotate(45deg); border-right: .5px solid var(--selection-border); border-bottom: .5px solid var(--selection-border); background: inherit; border-radius: 0 0 2px 0; pointer-events: none; }
 .workspace.editor-window .editor-fit-marker:hover:not(:disabled) { background: var(--accent-hover); }
+
+/* Single-line status values; labels live in the tool hints. */
+.editor-status-strip .tool-hint-host { height: 100%; }
+.editor-status-strip .editor-status-cell :is(output,span) { font-size: 13px; font-variant-numeric: tabular-nums; }

@@ -40,6 +40,22 @@ impl NativeJobs {
             .map_err(|_| NativeError::new("busy", "Another image operation is still running."))?;
         Ok(JobGuard(Arc::clone(&self.busy)))
     }
+    /// User-initiated captures wait briefly for short background jobs (e.g. startup recording
+    /// maintenance) instead of failing invisibly while Edit is hidden.
+    pub(crate) async fn acquire_soon(&self, wait: std::time::Duration) -> Result<JobGuard, NativeError> {
+        if let Ok(guard) = self.acquire() { return Ok(guard); }
+        let busy = Arc::clone(&self.busy);
+        tauri::async_runtime::spawn_blocking(move || acquire_until(&busy, std::time::Instant::now() + wait))
+            .await
+            .map_err(|_| NativeError::new("worker_failed", "Image capture stopped unexpectedly."))?
+    }
+}
+fn acquire_until(busy: &Arc<AtomicBool>, deadline: std::time::Instant) -> Result<JobGuard, NativeError> {
+    loop {
+        if busy.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_ok() { return Ok(JobGuard(Arc::clone(busy))); }
+        if std::time::Instant::now() >= deadline { return Err(NativeError::new("busy", "Another image operation is still running.")); }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -195,17 +211,7 @@ pub async fn capture_image(
     window: tauri::WebviewWindow,
     jobs: tauri::State<'_, NativeJobs>,
 ) -> Result<ImagePayload, NativeError> {
-    capture_with_region(mode, None, None, None, background.unwrap_or(false), window, jobs).await
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CaptureRegionRequest { display: crate::scrolling::DisplayGeometry, region: Crop }
-
-#[tauri::command]
-pub async fn capture_region(request: CaptureRegionRequest, window: tauri::WebviewWindow,
-    jobs: tauri::State<'_, NativeJobs>) -> Result<ImagePayload, NativeError> {
-    capture_with_region(Mode::Fullscreen, Some(request), None, None, false, window, jobs).await
+    capture_with_region(mode, None, None, background.unwrap_or(false), window, jobs).await
 }
 
 #[tauri::command]
@@ -213,7 +219,7 @@ pub async fn capture_active_window(background:Option<bool>,window: tauri::Webvie
     validate_window_label(window.label())?;
     crate::recording::ensure_idle(window.app_handle())?;
     let target = crate::active_window::target()?;
-    capture_with_region(Mode::Window, None, Some(target), None, background.unwrap_or(false), window, jobs).await
+    capture_with_region(Mode::Window, Some(target), None, background.unwrap_or(false), window, jobs).await
 }
 
 #[tauri::command]
@@ -221,10 +227,10 @@ pub async fn capture_repeat_area(background:Option<bool>,window: tauri::WebviewW
     validate_window_label(window.label())?;
     crate::recording::ensure_idle(window.app_handle())?;
     let rect = crate::area_capture::previous(&window.state::<crate::area_capture::AreaStore>(), &crate::area_capture::topology(&window)?)?;
-    capture_with_region(Mode::Area, None, None, Some(rect), background.unwrap_or(false), window, jobs).await
+    capture_with_region(Mode::Area, None, Some(rect), background.unwrap_or(false), window, jobs).await
 }
 
-async fn capture_with_region(mode: Mode, region: Option<CaptureRegionRequest>,
+async fn capture_with_region(mode: Mode,
     active_window: Option<(u32, u32)>, repeat_rect: Option<fershot_capture_core::ScreenRect>,background:bool,
     window: tauri::WebviewWindow, jobs: tauri::State<'_, NativeJobs>) -> Result<ImagePayload, NativeError> {
     validate_window_label(window.label())?;
@@ -234,19 +240,10 @@ async fn capture_with_region(mode: Mode, region: Option<CaptureRegionRequest>,
             "Screen capture is currently supported on macOS only.",
         ));
     }
-    let guard = jobs.acquire()?;
+    let guard = jobs.acquire_soon(std::time::Duration::from_secs(3)).await?;
     crate::recording::ensure_idle(window.app_handle())?;
     let area_topology = if matches!(mode, Mode::Area) { Some(crate::area_capture::topology(&window)?) } else { None };
-    if let Some(request) = &region {
-        let current = crate::scrolling::current_display(&window)?;
-        if current != request.display { return Err(NativeError::new("display_changed", "Display geometry changed. Define the capture region again.")); }
-        let rect = &request.region;
-        if rect.width == 0 || rect.height == 0 || rect.x.checked_add(rect.width).is_none_or(|x| x > current.width)
-            || rect.y.checked_add(rect.height).is_none_or(|y| y > current.height) {
-            return Err(NativeError::new("invalid_bounds", "The repeat region must fit within the primary display's physical pixels."));
-        }
-    }
-    let fullscreen_display=if matches!(mode,Mode::Fullscreen)&&region.is_none(){Some(crate::display_capture::under_pointer()?)}else{None};
+    let fullscreen_display=if matches!(mode,Mode::Fullscreen){Some(crate::display_capture::under_pointer()?)}else{None};
     let visible = window
         .is_visible()
         .map_err(|e| NativeError::new("window_failed", e.to_string()))?;
@@ -293,17 +290,8 @@ async fn capture_with_region(mode: Mode, region: Option<CaptureRegionRequest>,
         let bytes = captured
             .read()
             .map_err(|error| NativeError::new("capture_failed", error.to_string()))?;
-        let mut raster = Raster::decode(&bytes).map_err(|error| NativeError::new("invalid_image", error.to_string()))?;
+        let raster = Raster::decode(&bytes).map_err(|error| NativeError::new("invalid_image", error.to_string()))?;
         if let Some(display)=fullscreen_display{crate::display_capture::confirm(display)?;let (w,h)=raster.dimensions();let scale=w as f64/display.rect.width as f64;if (1.0..=8.0).contains(&scale)&&(scale-h as f64/display.rect.height as f64).abs()<0.001{display_scale=Some(scale);}}
-        if let Some(request) = region {
-            if crate::scrolling::current_display(&_restore.window)? != request.display ||
-                raster.dimensions() != (request.display.width, request.display.height) {
-                return Err(NativeError::new("display_changed", "Display pixels changed during capture. Define the region again."));
-            }
-            let rect = request.region;
-            raster = raster.crop(CropRect { x: rect.x, y: rect.y, width: rect.width, height: rect.height })
-                .map_err(|error| NativeError::new("invalid_bounds", error.to_string()))?;
-        }
         if let Some(before) = &area_topology {
             let after = crate::area_capture::topology(&_restore.window)?;
             if repeat_rect.is_some() && before != &after {
@@ -666,6 +654,20 @@ pub async fn copy_text(window: tauri::WebviewWindow, jobs: tauri::State<'_, Nati
 }
 
 #[cfg(test)] mod capture_secondary_restore_tests {
+ use std::sync::{Arc,atomic::{AtomicBool,Ordering}};
+ use super::acquire_until;
  #[test] fn foreground_success_does_not_resurrect_settings_or_library() { assert!(!super::restore_secondary_after_capture(true,false)); }
- #[test] fn cancel_failure_and_background_capture_restore_previous_views() { for (captured,background) in [(false,false),(false,true),(true,true)] { assert!(super::restore_secondary_after_capture(captured,background)); } }
+ #[test] fn capture_waits_for_a_short_background_job_then_gives_up() {
+    let busy = Arc::new(AtomicBool::new(true));
+    let release = Arc::clone(&busy);
+    let worker = std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_millis(60)); release.store(false, Ordering::Release); });
+    let guard = acquire_until(&busy, std::time::Instant::now() + std::time::Duration::from_secs(2));
+    worker.join().unwrap();
+    assert!(guard.is_ok());
+    let held = Arc::new(AtomicBool::new(true));
+    let started = std::time::Instant::now();
+    assert_eq!(acquire_until(&held, started + std::time::Duration::from_millis(80)).err().map(|e| e.code), Some("busy"));
+    assert!(started.elapsed() >= std::time::Duration::from_millis(80));
+}
+#[test] fn cancel_failure_and_background_capture_restore_previous_views() { for (captured,background) in [(false,false),(false,true),(true,true)] { assert!(super::restore_secondary_after_capture(captured,background)); } }
 }

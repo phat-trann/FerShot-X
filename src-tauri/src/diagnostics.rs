@@ -1,9 +1,8 @@
 //! Local structured diagnostics. No request arguments, URLs, file names or free-form error text.
-use crate::imaging::{NativeError, validate_window_label};
+use crate::imaging::NativeError;
 use serde::{Deserialize, Serialize};
 use std::{fs, io::{Read, Write}, path::Path, sync::Mutex, time::{SystemTime, UNIX_EPOCH}};
 use tauri::{Emitter, Manager};
-use tauri_plugin_dialog::DialogExt;
 const MAX_ENTRIES:usize=500;
 const MAX_BYTES:u64=1024*1024;
 #[cfg(test)]const RETENTION_MS:u64=7*24*60*60*1000;
@@ -20,7 +19,6 @@ static DROPPED:std::sync::atomic::AtomicU64=std::sync::atomic::AtomicU64::new(0)
 #[derive(Clone,Serialize,Deserialize)]#[serde(rename_all="camelCase",deny_unknown_fields)]pub struct PanicLocation{file:String,line:u32,column:u32}
 #[derive(Clone, Serialize, Deserialize)]#[serde(rename_all="camelCase",deny_unknown_fields)]pub struct Entry{#[serde(default,skip_serializing_if="Option::is_none")]pub origin:Option<CrashOrigin>,#[serde(default,skip_serializing_if="Option::is_none")]pub location:Option<PanicLocation>,#[serde(default,skip_serializing_if="Option::is_none")]pub dropped_records:Option<u64>,pub id:u64,pub timestamp:u64,#[serde(default="unknown_version")]pub version:String,#[serde(default)]pub build_id:String,#[serde(default)]pub platform:String,#[serde(default)]pub severity:String,#[serde(default)]pub summary:String,#[serde(default)]pub recovery:String,pub area:Area,pub event:Event,pub code:Code,#[serde(default,skip_serializing_if="Option::is_none")]pub operation:Option<String>,#[serde(default,skip_serializing_if="Option::is_none")]pub stage:Option<Stage>,#[serde(default,skip_serializing_if="Option::is_none")]pub duration_ms:Option<u64>,#[serde(default,skip_serializing_if="Option::is_none")]pub frame_count:Option<u32>}
 #[derive(Serialize, Deserialize)]#[serde(deny_unknown_fields)]struct File{version:u8,entries:Vec<Entry>}
-#[derive(Serialize)]#[serde(rename_all="camelCase")]pub struct Report{app:&'static str,version:&'static str,build_id:&'static str,platform:&'static str,pub entries:Vec<Entry>}
 fn unknown_version()->String{"unknown".into()}
 fn error()->NativeError{NativeError::new("diagnostics_failed","Local logs are unavailable. No image or credential data has been included.")}
 fn now()->u64{SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64}
@@ -86,26 +84,7 @@ pub fn record(app:&tauri::AppHandle,area:Area,event:Event,code:Code){
  let result=(||{let store=app.state::<DiagnosticStore>();let _lock=store.0.lock().map_err(|_|error())?;append(&directory(app)?,LogInput{area,event,code,operation:None,stage:None,duration_ms:None,frame_count:None},now())})();
  if result.is_ok(){let _=app.emit_to("main","fershot-diagnostics-updated",());}
 }
-fn report(mut entries:Vec<Entry>)->Report{let time=now();entries.retain(|e|is_error(e.event) && e.timestamp<=time);Report{app:"FerShot X",version:env!("CARGO_PKG_VERSION"),build_id:option_env!("FERSHOT_BUILD_ID").unwrap_or("development"),platform:std::env::consts::OS,entries}}
-#[tauri::command]pub fn read_diagnostics(window:tauri::WebviewWindow,app:tauri::AppHandle,store:tauri::State<'_,DiagnosticStore>)->Result<Report,NativeError>{
- validate_window_label(window.label())?;let _lock=store.0.lock().map_err(|_|error())?;let dir=directory(&app)?;flush_dropped(&dir);let time=now();let retention=read_log_settings(&dir)?.retention_days as u64*86400000;let entries=read(&dir)?.into_iter().filter(|e|is_error(e.event)&&e.timestamp<=time&&time-e.timestamp<=retention).collect();Ok(report(entries))
-}
 #[tauri::command]pub fn record_diagnostic(input:LogInput,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<(),NativeError>{if window.label()!="library"{crate::preferences_window::validate_label(window.label())?;}if !is_error(input.event)||matches!(input.code,Code::Cancelled){return Ok(())}let store=app.state::<DiagnosticStore>();let _lock=store.0.lock().map_err(|_|error())?;append(&directory(&app)?,input,now())?;let _=app.emit_to("main","fershot-diagnostics-updated",());Ok(())}
-#[tauri::command]pub fn clear_diagnostics(window:tauri::WebviewWindow,app:tauri::AppHandle,store:tauri::State<'_,DiagnosticStore>)->Result<(),NativeError>{validate_window_label(window.label())?;let _lock=store.0.lock().map_err(|_|error())?;write(&directory(&app)?,Vec::new())}
-fn save_report(path:&Path,bytes:&[u8])->Result<(),NativeError>{
- let mut options=fs::OpenOptions::new();options.write(true).create_new(true);
- #[cfg(unix)]{use std::os::unix::fs::OpenOptionsExt;options.mode(0o600);}
- let mut file=options.open(path).map_err(|_|NativeError::new("diagnostics_failed","Choose a new log-report filename; existing files are preserved."))?;
- file.write_all(bytes).and_then(|_|file.sync_all()).map_err(|_|error())
-}
-#[tauri::command]pub async fn export_diagnostics(window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<bool,NativeError>{
- validate_window_label(window.label())?;
- tauri::async_runtime::spawn_blocking(move||{
-  let bytes={let store=app.state::<DiagnosticStore>();let _lock=store.0.lock().map_err(|_|error())?;let dir=directory(&app)?;flush_dropped(&dir);serde_json::to_vec_pretty(&report(read(&dir)?)).map_err(|_|error())?};
-  let selected=app.dialog().file().set_parent(&window).set_title("Export diagnostic logs").set_file_name("FerShot-X-logs.json").add_filter("JSON",&["json"]).blocking_save_file();
-  let Some(selected)=selected else{return Ok(false)};let path=selected.into_path().map_err(|_|error())?;save_report(&path,&bytes)?;Ok(true)
- }).await.map_err(|_|error())?
-}
 
 fn is_error(event:Event)->bool { matches!(event,Event::Failed|Event::Unhandled) }
 fn description(code:Code)->(&'static str,&'static str) { match code {
@@ -186,7 +165,7 @@ pub fn start_cleanup(app:&tauri::AppHandle){
  #[test]fn invalid_retention_is_preserved_and_error_metadata_is_detailed(){let dir=tempfile::tempdir().unwrap();append(dir.path(),input(),1).unwrap();let entry=read(dir.path()).unwrap().remove(0);assert_eq!(entry.severity,"error");assert!(entry.summary.contains("authentication"));assert!(entry.recovery.contains("Settings"));fs::write(dir.path().join("settings.json"),br#"{"retentionDays":0}"#).unwrap();assert!(prune(dir.path(),9999999999).is_err());assert_eq!(read(dir.path()).unwrap().len(),1);}
  #[test]fn logs_reject_free_text_and_secrets_at_the_schema_boundary(){assert!(serde_json::from_value::<LogInput>(serde_json::json!({"area":"ftp","event":"failed","code":"other","password":"secret"})).is_err());assert!(serde_json::from_value::<LogInput>(serde_json::json!({"area":"ftp","event":"failed","code":"password=secret"})).is_err());}
  #[test]fn events_survive_restart_and_rotation_retains_only_bounded_recent_metadata(){let dir=tempfile::tempdir().unwrap();for i in 0..510{append(dir.path(),input(),i).unwrap();}let saved=read(dir.path()).unwrap();assert_eq!(saved.len(),500);assert_eq!(saved[0].timestamp,10);append(dir.path(),input(),RETENTION_MS+1000).unwrap();assert_eq!(read(dir.path()).unwrap().len(),1);}
- #[test]fn malformed_logs_are_preserved_and_existing_exports_are_never_overwritten(){let dir=tempfile::tempdir().unwrap();let path=dir.path().join("events.json");fs::write(&path,b"bad").unwrap();assert!(append(dir.path(),input(),1).is_err());assert_eq!(fs::read(&path).unwrap(),b"bad");let export=dir.path().join("report.json");save_report(&export,b"first").unwrap();assert!(save_report(&export,b"second").is_err());assert_eq!(fs::read(export).unwrap(),b"first");}
+ #[test]fn malformed_logs_are_preserved(){let dir=tempfile::tempdir().unwrap();let path=dir.path().join("events.json");fs::write(&path,b"bad").unwrap();assert!(append(dir.path(),input(),1).is_err());assert_eq!(fs::read(&path).unwrap(),b"bad");}
  #[test]fn technical_errors_have_readable_stages_and_reject_free_form_operations(){let dir=tempfile::tempdir().unwrap();let mut event=input();event.operation=Some("capture_scroll_image".into());event.stage=Some(Stage::PostScroll);event.duration_ms=Some(250);event.frame_count=Some(1);append(dir.path(),event.clone(),1).unwrap();let text=fs::read_to_string(dir.path().join("errors.log")).unwrap();assert!(text.contains("operation=capture_scroll_image stage=post_scroll"));assert!(text.contains("duration_ms=250 frames=1"));event.operation=Some("password=secret".into());assert!(append(dir.path(),event,2).is_err());assert!(!fs::read_to_string(dir.path().join("events.json")).unwrap().contains("secret"));}
 }
 

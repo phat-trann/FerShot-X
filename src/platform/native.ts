@@ -9,7 +9,6 @@ import type { CaptureMode, ImageDocument } from "../contracts/media";
 import { validateCrop } from "../features/crop/validate";
 import { safeExportName, type ExportFormat } from "../features/export/names";
 import { assertImageDimensions, MAX_NATIVE_BYTES } from "./image-limits";
-import type { CaptureArea, DisplayGeometry } from "../features/capture-session";
 import type { PixelEffectRequest } from "../features/effects-panel";
 import { importImage } from "./import-image";
 import {readPngSource,retainPngSource} from "./png-source";
@@ -47,7 +46,6 @@ export async function openImageDialog(): Promise<ImageDocument | null> {
   const value = await nativeCall<{name:string;mimeType:string;base64:string}|null>("open_image_dialog",{});
   return value === null ? null : importOpenedPayload(value);
 }
-export async function quitApplication(): Promise<void> { await nativeCall<void>("quit_application",{}); }
 export async function acknowledgeOpenedDocument(id: string): Promise<void> { await nativeCall<void>("acknowledge_document", { id }); }
 export async function listenOpenedDocuments(handler: () => void): Promise<() => void> {
   if (!isTauri()) return () => {};
@@ -72,16 +70,8 @@ export async function chooseExportDirectory(): Promise<ExportDestination> { retu
 export async function updateExportDestination(basename: string | null, clearFolder: boolean): Promise<ExportDestination> {
   return destinationView(await nativeCall<unknown>("update_export_destination", { basename, clearFolder }));
 }
-export async function prepareImageDrag(document: ImageDocument): Promise<string> {
-  const pngBase64 = await rasterizeDocument(document);
-  return nativeCall<string>("prepare_drag_image", { request: { pngBase64, name: safeExportName(document.name, "png", 60) } });
-}
-export async function startPreparedDrag(token: string): Promise<boolean> { return nativeCall<boolean>("start_prepared_drag", { token }); }
-export async function discardPreparedDrag(token: string): Promise<void> { await nativeCall<void>("discard_prepared_drag", { token }); }
 export async function readNativeShortcuts(): Promise<unknown> { return nativeCall<unknown>("get_shortcuts", {}); }
 export async function readSavedNativeShortcuts(): Promise<unknown> { return nativeCall<unknown>("load_saved_shortcuts", {}); }
-export async function saveNativeShortcuts(bindings: Readonly<Record<string, string | null>>): Promise<unknown> { return nativeCall<unknown>("save_shortcut_preferences", { bindings }); }
-export async function applyNativeShortcuts(bindings: Readonly<Record<string, string | null>>): Promise<unknown> { return nativeCall<unknown>("apply_shortcuts", { bindings }); }
 export async function listenGlobalActions(handler: (action: unknown) => void): Promise<() => void> {
   if (!isTauri()) return () => {};
   const { listen } = await import("@tauri-apps/api/event");
@@ -129,10 +119,15 @@ export class NativeOperationError extends Error {
 function requireDesktop() {
   if (!isTauri()) throw new NativeOperationError("desktop_required", "Open the desktop app to capture, transform, copy or save images.");
 }
+/** True only when this window is on screen and key, the one state where WebKit reliably runs frames and timers. */
+export function pageRendersFrames():boolean{return typeof document!=="undefined"&&document.visibilityState==="visible"&&document.hasFocus();}
 async function nativeCall<T>(command: string, args: Record<string, unknown>): Promise<T> {
   requireDesktop();
-  const capture=typeof window!=="undefined"&&["capture_image","capture_repeat_area","capture_active_window","capture_region","capture_scroll_image"].includes(command);
-  if(capture){window.dispatchEvent(new Event("fershot-capture-starting"));if(!document.hidden)await new Promise<void>(resolve=>{let done=false;const finish=()=>{if(!done){done=true;resolve();}};requestAnimationFrame(()=>requestAnimationFrame(finish));setTimeout(finish,100);});}
+  const capture=typeof window!=="undefined"&&["capture_image","capture_repeat_area","capture_active_window","capture_scroll_image"].includes(command);
+  // Let a visible Edit paint its masked canvas before native hides it. Only an on-screen, focused
+  // page is guaranteed to run frames/timers: a hidden or background WKWebView can stall both until
+  // another event arrives, which used to swallow the first capture. Native waits after hiding anyway.
+  if(capture){window.dispatchEvent(new Event("fershot-capture-starting"));if(pageRendersFrames())await new Promise<void>(resolve=>{let done=false;const finish=()=>{if(!done){done=true;resolve();}};requestAnimationFrame(()=>requestAnimationFrame(finish));setTimeout(finish,100);});}
   const started=performance.now();
   try { const result = await invoke<T>(command, args); logNativeOperation(command, false); return result; }
   catch (error) {
@@ -203,37 +198,7 @@ export async function captureImage(mode: CaptureMode): Promise<ImageDocument> {
   return (await captureImageWithScale(mode)).image;
 }
 
-export async function readCaptureDisplay(): Promise<DisplayGeometry> {
-  const value = await nativeCall<DisplayGeometry>("capture_display", {});
-  if (!value || typeof value.id !== "string" || !value.id || value.id.length > 256
-      || ![value.x, value.y].every(Number.isSafeInteger)
-      || ![value.width, value.height].every(n => Number.isSafeInteger(n) && n > 0)
-      || !Number.isFinite(value.scale) || value.scale <= 0 || value.scale > 8) {
-    throw new NativeOperationError("display_unavailable", "Invalid display metadata.");
-  }
-  return { ...value };
-}
 
-export async function stitchCapturedFrames(frames: readonly ImageDocument[], options: { reverseDirection: boolean; maxHeight: number }, signal: AbortSignal): Promise<ImageDocument> {
-  const check = () => { if (signal.aborted) throw new NativeOperationError("cancelled", "Frame collection cancelled."); };
-  check();
-  if (!frames.length || frames.length > 64 || !Number.isInteger(options.maxHeight)
-      || options.maxHeight < 400 || options.maxHeight > 32768) throw new RangeError("Invalid stitch request.");
-  const framesPngBase64: string[] = [];
-  let encodedSize = 0;
-  for (const frame of frames) {
-    check();
-    const encoded = await rasterizeDocument(frame);
-    check();
-    encodedSize += encoded.length;
-    if (encodedSize > MAX_BASE64_LENGTH) throw new RangeError("Combined frames exceed the 32 MiB image budget.");
-    framesPngBase64.push(encoded);
-  }
-  check();
-  const payload = await nativeCall<ImagePayload>("stitch_images", { request: { framesPngBase64, ...options } });
-  check();
-  return documentFromPayload(payload, `Scroll-${Date.now()}.png`);
-}
 
 export async function applyImageEffect(document: ImageDocument, effect: PixelEffectRequest): Promise<ImageDocument> {
   const { rect } = effect;
@@ -270,13 +235,6 @@ export async function captureActiveWindow(background=false): Promise<{ image: Im
   const payload = await nativeCall<ImagePayload>("capture_active_window", background?{background:true}:{});
   return { image: documentFromPayload(payload, `Active-window-${Date.now()}.png`), displayScale: null };
 }
-export async function captureRegion(display: DisplayGeometry, region: CaptureArea): Promise<{ image: ImageDocument; displayScale: number }> {
-  const payload = await nativeCall<ImagePayload>("capture_region", { request: { display, region } });
-  if (payload.width !== region.width || payload.height !== region.height || payload.displayScale !== display.scale) {
-    throw new NativeOperationError("display_changed", "Captured region does not match the requested display geometry.");
-  }
-  return { image: documentFromPayload(payload, `Region-${Date.now()}.png`), displayScale: display.scale };
-}
 
 export async function transformImage(document: ImageDocument, options: ProcessOptions): Promise<ImageDocument> {
   requireDesktop();
@@ -304,13 +262,10 @@ export async function copyImage(document: ImageDocument): Promise<void> {
 function preferencesFromWire(value: unknown): AppSettings {
   return parseSettingsJson(JSON.stringify({ version: 1, settings: value }));
 }
+/** Legacy settings read; fallback when application preferences cannot be loaded. */
 export async function readPreferences(): Promise<AppSettings> {
   if (!isTauri()) return { ...DEFAULT_SETTINGS };
   return preferencesFromWire(await nativeCall<unknown>("load_preferences", {}));
-}
-export async function savePreferences(settings: AppSettings): Promise<AppSettings> {
-  const validated = preferencesFromWire(settings);
-  return preferencesFromWire(await nativeCall<unknown>("save_preferences", { settings: validated }));
 }
 
 export async function readApplicationPreferences(): Promise<Readonly<FerShotAppPreferences>> {

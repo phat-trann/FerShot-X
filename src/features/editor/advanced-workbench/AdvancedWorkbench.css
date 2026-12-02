@@ -33,14 +33,6 @@
   font-size: 12px;
 }
 
-.fershot-advanced-workbench__gesture-layer {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  touch-action: none;
-}
-
 .fershot-advanced-workbench__inline-text {
   position: absolute;
   z-index: 30;

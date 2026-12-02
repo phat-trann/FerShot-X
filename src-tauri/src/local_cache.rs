@@ -16,6 +16,7 @@ pub struct Entry {
     id: String, name: String, width: u32, height: u32,
     created_at: u64, expires_at: u64, byte_size: u64, revision:u64, source_revision:String,
 }
+#[cfg(test)]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StoreRequest { id: String, name: String, png_base64: String }
@@ -62,6 +63,8 @@ fn validated_png(text:&str)->Result<(Vec<u8>,u32,u32),NativeError>{
     let png=if bytes.starts_with(b"\x89PNG\r\n\x1a\n"){bytes}else{raster.encode(ExportFormat::Png).map_err(|_|fail())?};
     Ok((png,width,height))
 }
+// Test fixtures for the retired direct store/read commands; Library uses snapshots and drafts.
+#[cfg(test)]
 fn store_at(cache: &LocalCache, request: StoreRequest, now: u64) -> Result<Entry, NativeError> {
     let (png,width,height)=validated_png(&request.png_base64)?;
     cache.prune(now).map_err(|_| fail())?;
@@ -69,6 +72,7 @@ fn store_at(cache: &LocalCache, request: StoreRequest, now: u64) -> Result<Entry
     let source_revision=cache.snapshot_revision(&metadata.id).map_err(|_|fail())?;
     Ok(entry(metadata, width, height,source_revision))
 }
+#[cfg(test)]
 fn read_at(cache: &LocalCache, id: &str) -> Result<ImagePayload, NativeError> {
     let cached = cache.read(id).map_err(|_| fail())?;
     // Full decoder validation applies only to the explicitly opened row.
@@ -84,24 +88,6 @@ pub async fn local_cache_list(window: tauri::WebviewWindow, app: tauri::AppHandl
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<LocalStore>(); let _guard = state.0.lock().map_err(|_| fail())?;
         list_at(&open(&root(&app)?)?)
-    }).await.map_err(|_| fail())?
-}
-#[tauri::command]
-pub async fn local_cache_store(request: StoreRequest, window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<Entry, NativeError> {
-    validate_window_label(window.label())?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<LocalStore>(); let _guard = state.0.lock().map_err(|_| fail())?;
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| fail())?.as_secs();
-        let result=store_at(&open(&root(&app)?)?, request, now);
-        if result.is_ok(){let _=app.emit_to("library","fershot-library-updated","local");}result
-    }).await.map_err(|_| fail())?
-}
-#[tauri::command]
-pub async fn local_cache_read(id: String, window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<ImagePayload, NativeError> {
-    validate_window_label(window.label())?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<LocalStore>(); let _guard = state.0.lock().map_err(|_| fail())?;
-        read_at(&open(&root(&app)?)?, &id)
     }).await.map_err(|_| fail())?
 }
 #[tauri::command]

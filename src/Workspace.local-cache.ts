@@ -62,8 +62,12 @@ export function useLocalHistory() {
     const next=run(async () => {
       if(dirty.current.has(id)||savedRevisions.current.has(id)&&savedRevisions.current.get(id)!==sourceRevision)return;
       const generation=editGenerations.current.get(id);
-      if (localCacheAvailable()&&await removeLocalCache(id,sourceRevision)) {
-        removed.current.add(key);savedPixels.current.delete(id);snapshots.current.delete(id);savedRevisions.current.delete(id);
+      if(!localCacheAvailable())return;
+      const deleted=await removeLocalCache(id,sourceRevision);
+      // Settled either way: false means the entry is already gone or holds a newer revision, so never re-ask for this key.
+      removed.current.add(key);
+      if (deleted) {
+        savedPixels.current.delete(id);snapshots.current.delete(id);savedRevisions.current.delete(id);
         if(!dirty.current.has(id)&&editGenerations.current.get(id)===generation)forgotten.current.add(id);
       }
     });

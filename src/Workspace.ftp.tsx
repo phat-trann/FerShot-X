@@ -2,8 +2,10 @@ import {ChevronDown} from "lucide-react";
 import {useSettingsAutosave} from "./use-settings-autosave";
 import { FieldLabel, CheckboxField } from "./components/ui/field";
 import {StatusMessage,type StatusTone} from "./components/ui/status";
+import {LoadingState} from "./components/ui/content-state";
 import { readPreviewAuth,savePreviewAuth,type PreviewAuth } from "./platform/ftp";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { coalesceRefresh } from "./lib/coalesce-refresh";
 import { isTauri } from "@tauri-apps/api/core";
 import type { FtpQueueItem, FtpSettings } from "./contracts/phase2";
 import { copyUploadUrl, listFtpQueue, listenFtpQueue, readFtpSettings, removeFtpUpload, saveFtpSettings, startFtpUpload } from "./platform/ftp";
@@ -36,7 +38,7 @@ export function WorkspaceFtpSettings() {
   return <section aria-label="FTP publishing settings"><h3 className="preference-section-title">FTP publishing</h3>
     <form onSubmit={event=>{event.preventDefault();void autosave.flush().catch(()=>{});}}><fieldset aria-label="FTP connection" disabled={!ready}>
       <FieldLabel><span>FTP host</span><Input required autoComplete="off" value={value.host} onChange={event => field("host", event.target.value)} placeholder="ftp.example.com" /></FieldLabel>
-      <FieldLabel><span>Port</span><Input required type="number" min="1" max="65535" value={value.port} onChange={event => field("port", Number(event.target.value))} /></FieldLabel>
+      <FieldLabel><span>Port</span><Input className="preference-port" required type="number" min="1" max="65535" value={value.port} onChange={event => field("port", Number(event.target.value))} /></FieldLabel>
       <FieldLabel><span>Username</span><Input required autoComplete="off" value={value.username} onChange={event => field("username", event.target.value)} /></FieldLabel>
       
       <FieldLabel><span>Password</span><Input type="password" autoComplete="new-password" value={password} onChange={event => update({...latest.current,password:event.target.value})} placeholder="Leave blank to keep password" /></FieldLabel>
@@ -60,9 +62,11 @@ export function useWorkspaceFtp() {
   const actionPending = useRef(false);
   const active = useRef(false);
   const sequence = useRef(0);
+  // One in-flight queue read plus at most one trailing read, however many FTP events arrive.
+  const refreshQueue = useMemo(() => coalesceRefresh(() => refresh()), []);
   async function refresh() { const token = ++sequence.current; try { const next = await listFtpQueue(); if (active.current && token === sequence.current) { setItems(next); setError(""); } } catch (reason) { if (active.current && token === sequence.current) setError(reason instanceof Error ? reason.message : "Could not load FTP queue."); } }
   useEffect(() => { active.current = true; let live = true; let dispose: (() => void) | undefined;
-    if (isTauri()) { void refresh(); void listenFtpQueue(() => { void refresh(); }, message => { if (live) setError(message); }).then(fn => { if (live) { dispose = fn; void refresh(); } else fn(); }).catch(() => { if (live) setError("Live FTP updates unavailable. Refresh the queue to check progress."); }); }
+    if (isTauri()) { void refreshQueue(); void listenFtpQueue(() => { void refreshQueue(); }, message => { if (live) setError(message); }).then(fn => { if (live) { dispose = fn; void refreshQueue(); } else fn(); }).catch(() => { if (live) setError("Live FTP updates unavailable. Refresh the queue to check progress."); }); }
     return () => { live = false; active.current = false; dispose?.(); };
   }, []);
   async function action(run: () => Promise<void>) {
@@ -89,5 +93,5 @@ function HttpPreviewSettings(){
  function update(next:{value:PreviewAuth;password:string}){latest.current=next;setValue(next.value);setPassword(next.password);setNotice("");autosave.schedule(validHttp(next.value)?next:null);}
  function field(next:Partial<PreviewAuth>){if(latest.current)update({...latest.current,value:{...latest.current.value,...next}});}
  useEffect(()=>{live.current=true;void readPreviewAuth().then(value=>{if(live.current){latest.current={value,password:""};setValue(value);}}).catch(e=>{if(live.current){setTone("error");setNotice(e.message);}});return()=>{live.current=false;};},[]);
- return <section aria-label="HTTPS preview authentication"><h3 className="preference-section-title">HTTPS preview authentication</h3>{value&&<form onSubmit={event=>{event.preventDefault();void autosave.flush().catch(()=>{});}}><fieldset aria-label="HTTP preview authentication"><CheckboxField label="HTTP authentication" checked={value.enabled} onCheckedChange={enabled=>field({enabled})}/><FieldLabel><span>HTTPS origin</span><Input type="url" required aria-label="HTTPS preview origin" placeholder="https://images.example.com" value={value.origin} onChange={e=>field({origin:e.target.value})}/></FieldLabel><FieldLabel><span>HTTP username</span><Input autoComplete="off" aria-label="HTTP username" value={value.username} onChange={e=>field({username:e.target.value})}/></FieldLabel><FieldLabel><span>HTTP password</span><Input type="password" autoComplete="new-password" aria-label="HTTP password" placeholder="Leave blank to keep stored password" value={password} onChange={e=>{if(latest.current)update({...latest.current,password:e.target.value});}}/></FieldLabel></fieldset></form>}<StatusMessage tone={tone} aria-label="HTTP settings status">{tone==="error"?notice:""}</StatusMessage></section>;
+ return <section aria-label="HTTPS preview authentication"><h3 className="preference-section-title">HTTPS preview authentication</h3>{!value&&tone!=="error"&&<LoadingState>Loading HTTPS preview settings…</LoadingState>}{value&&<form onSubmit={event=>{event.preventDefault();void autosave.flush().catch(()=>{});}}><fieldset aria-label="HTTP preview authentication"><CheckboxField label="HTTP authentication" checked={value.enabled} onCheckedChange={enabled=>field({enabled})}/><FieldLabel><span>HTTPS origin</span><Input type="url" required aria-label="HTTPS preview origin" placeholder="https://images.example.com" value={value.origin} onChange={e=>field({origin:e.target.value})}/></FieldLabel><FieldLabel><span>HTTP username</span><Input autoComplete="off" aria-label="HTTP username" value={value.username} onChange={e=>field({username:e.target.value})}/></FieldLabel><FieldLabel><span>HTTP password</span><Input type="password" autoComplete="new-password" aria-label="HTTP password" placeholder="Leave blank to keep stored password" value={password} onChange={e=>{if(latest.current)update({...latest.current,password:e.target.value});}}/></FieldLabel></fieldset></form>}<StatusMessage tone={tone} aria-label="HTTP settings status">{tone==="error"?notice:""}</StatusMessage></section>;
 }

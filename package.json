@@ -1,7 +1,7 @@
 {
   "name": "fershot-x",
   "private": true,
-  "version": "1.6.8",
+  "version": "1.6.9",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,8 +9,6 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "typecheck": "tsc --noEmit",
-    "coordination:index": "python3 scripts/review_queue.py index",
-    "coordination:validate": "python3 scripts/review_queue.py validate",
     "test": "playwright test",
     "test:e2e": "playwright test",
     "test:unit": "vitest run",

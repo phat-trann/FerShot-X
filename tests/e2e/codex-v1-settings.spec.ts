@@ -53,6 +53,7 @@ test("compact Settings explains unbundled startup and removes focus outlines wit
 
 test("shared sliders keep native keyboard steps, fill and IPC persistence",async({page})=>{
  await installSettingsIpc(page);await page.goto("/");const settings=await openSettingsPopup(page),quality=settings.getByRole("slider",{name:"Preferred JPEG quality",exact:true});
+ await expect(quality).toBeDisabled();await settings.getByRole("radio",{name:"JPEG",exact:true}).check();await expect(quality).toBeEnabled();
  await expect(quality).toHaveAttribute("data-slot","slider");await quality.focus();await quality.press("Home");await expect(quality).toHaveValue("1");await quality.press("ArrowRight");await expect(quality).toHaveValue("2");await quality.press("End");await expect(quality).toHaveValue("100");
  expect(await quality.evaluate(el=>el.style.getPropertyValue("--slider-progress"))).toBe("100%");await expect(quality).toHaveCSS("outline-style","none");await expect(quality).toHaveCSS("filter","brightness(1.15)");
  await settings.getByRole("tab",{name:"Advanced",exact:true}).click();await expect(settings.getByRole("tab",{name:"Advanced",exact:true})).toHaveCSS("background-color","rgb(15, 18, 22)");const zoom=settings.getByRole("slider",{name:"Default zoom",exact:true});await zoom.press("Home");await zoom.press("ArrowRight");await expect(zoom).toHaveValue("50");

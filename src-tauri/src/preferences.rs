@@ -20,23 +20,11 @@ pub async fn load_saved_shortcuts(window: tauri::WebviewWindow, app: tauri::AppH
     }).await.map_err(|_| NativeError::new("worker_failed", "Shortcut loading stopped unexpectedly."))?
 }
 
-#[tauri::command]
-pub async fn save_shortcut_preferences(bindings: std::collections::BTreeMap<String, Option<String>>,
-    window: tauri::WebviewWindow, app: tauri::AppHandle, gate: tauri::State<'_, PreferenceGate>)
-    -> Result<crate::shortcuts::ShortcutStatus, NativeError> {
-    crate::preferences_window::validate_label(window.label())?;
-    let path = app.path().app_config_dir().map_err(|e| NativeError::new("settings_failed", e.to_string()))?;
-    let gate = Arc::clone(&gate.0);
-    tauri::async_runtime::spawn_blocking(move || {
-        let _guard = gate.lock().map_err(|_| NativeError::new("settings_failed", "Preferences are unavailable."))?;
-        crate::shortcuts::save_at(&path, bindings)
-    }).await.map_err(|_| NativeError::new("worker_failed", "Shortcut saving stopped unexpectedly."))?
-}
-
 fn load_at(path: &Path) -> Result<AppSettings, NativeError> {
     if let Some(preferences) = crate::application_preferences::load_optional(path)? { return Ok(preferences.base_settings); }
     fershot_settings_core::load_settings(path).map_err(|e| NativeError::new("settings_failed", e.to_string()))
 }
+#[cfg(test)]
 fn save_at(path: &Path, settings: &AppSettings) -> Result<AppSettings, NativeError> {
     if let Some(mut preferences) = crate::application_preferences::load_optional(path)? {
         preferences.base_settings = settings.clone();
@@ -89,21 +77,6 @@ pub async fn load_preferences(window: tauri::WebviewWindow, app: tauri::AppHandl
         let _guard = gate.lock().map_err(|_| NativeError::new("settings_failed", "Preferences are unavailable."))?;
         load_at(&path)
     }).await.map_err(|_| NativeError::new("worker_failed", "Preference loading stopped unexpectedly."))?
-}
-
-#[tauri::command]
-pub async fn save_preferences(settings: AppSettings, window: tauri::WebviewWindow,
-    app: tauri::AppHandle, gate: tauri::State<'_, PreferenceGate>) -> Result<AppSettings, NativeError> {
-    crate::preferences_window::validate_label(window.label())?;
-    settings.validate().map_err(|e| NativeError::new("invalid_settings", e.to_string()))?;
-    let path = app.path().app_config_dir().map_err(|e| NativeError::new("settings_failed", e.to_string()))?;
-    let gate = Arc::clone(&gate.0);
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        let _guard = gate.lock().map_err(|_| NativeError::new("settings_failed", "Preferences are unavailable."))?;
-        save_at(&path, &settings)
-    }).await.map_err(|_| NativeError::new("worker_failed", "Preference saving stopped unexpectedly."))?;
-    if result.is_ok() { crate::preferences_window::changed(&app); }
-    result
 }
 
 #[cfg(test)]

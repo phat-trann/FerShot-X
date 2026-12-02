@@ -41,7 +41,7 @@ import { useWorkspaceFtp } from "./Workspace.ftp";
 import { enqueueFtpUpload, startFtpUpload, copyUploadUrl } from "./platform/ftp";
 import { withOutputPreferences } from "./platform/output-preferences";
 import { captureActiveWindow } from "./platform/native";
-import { hideWorkspace } from "./platform/native";
+import { hideWorkspace, pageRendersFrames } from "./platform/native";
 import { WorkspaceDocumentOpen } from "./Workspace.document-open";
 import { openRequestedDocument } from "./platform/native";
 import { listenGlobalActions, listenWorkspaceMenu } from "./platform/native";
@@ -113,7 +113,9 @@ export default function Workspace() {
   const annotations = image ? annotationsById.get(image.id) ?? EMPTY_ANNOTATIONS : EMPTY_ANNOTATIONS;
   const advancedItems = image ? advancedById.get(image.id) ?? EMPTY_ADVANCED_ITEMS : EMPTY_ADVANCED_ITEMS;
   useEffect(()=>{if(!image)return;const timer=window.setTimeout(()=>{void localHistory.remember(image,{schemaVersion:1,width:image.width,height:image.height,annotations,advanced:advancedItems}).catch(()=>{});},300);return()=>window.clearTimeout(timer);},[image,annotations,advancedItems,localHistory.remember]);
-  useEffect(()=>{const prepare=(event:Event)=>{const promises=(event as CustomEvent<Promise<unknown>[]>).detail;if(busyRef.current||automaticUploads.current.size){promises.push(Promise.reject(new Error("Finish the active operation before updating.")));return;}promises.push(preserveCurrentDraft());};window.addEventListener("fershot-before-update",prepare);return()=>window.removeEventListener("fershot-before-update",prepare);},[image,annotations,advancedItems,ftpQueue.items]);
+  const preserveDraftRef=useRef<()=>Promise<unknown>>(()=>Promise.resolve());
+  useEffect(()=>{const prepare=(event:Event)=>{const promises=(event as CustomEvent<Promise<unknown>[]>).detail;if(busyRef.current||automaticUploads.current.size){promises.push(Promise.reject(new Error("Finish the active operation before updating.")));return;}promises.push(preserveDraftRef.current());};window.addEventListener("fershot-before-update",prepare);return()=>window.removeEventListener("fershot-before-update",prepare);},[]);
+  preserveDraftRef.current=preserveCurrentDraft;
   const originalId = image ? originalById.current.get(image.id) : undefined;
   const originalImage = originalId ? images.find(item => item.id === originalId) : undefined;
   const withEdits = <T,>(source: ImageDocument, basic: readonly Annotation[], use: (document: ImageDocument) => Promise<T>) => withWorkspaceAnnotations(source, basic, advancedById.get(source.id) ?? EMPTY_ADVANCED_ITEMS, use);
@@ -133,9 +135,9 @@ export default function Workspace() {
     const pending=pendingPresentation.current;if(!mounted.current||closeAfterOperation.current||pending?.id!==id)return;
     pending[part]=true;
     if(!pending.sized||!pending.prepared)return;
-    // A hidden WKWebView can defer image decoding/painting until it is shown.
-    // Its newly committed, empty canvas is safe to present with a loading overlay.
-    if(pending.painted||pending.fallback||document.hidden){clearPresentation();const revision=sessionRevision.current;void showEditor(pending.requestId).catch(()=>{if(mounted.current&&sessionRevision.current===revision)setError("Edit could not be opened. Retry from Library; the image is retained.");});}
+    // A hidden or background WKWebView can defer painting, frames and timers until it is shown, so only a
+    // focused, visible Edit waits for paint. Its newly committed, empty canvas is safe to present with a loading overlay.
+    if(pending.painted||pending.fallback||!pageRendersFrames()){clearPresentation();const revision=sessionRevision.current;void showEditor(pending.requestId).catch(()=>{if(mounted.current&&sessionRevision.current===revision)setError("Edit could not be opened. Retry from Library; the image is retained.");});}
     else if(pending.timer===undefined)pending.timer=setTimeout(()=>presentDocument(id,"fallback"),250);
   }
   function retireUnusedImages(){
@@ -283,6 +285,11 @@ export default function Workspace() {
     catch { if (mounted.current) setPreferenceNotice("Capture completed; its notification could not be submitted."); }
   }
   async function captureUploadMode(){try{return await readCaptureUploadMode();}catch(error){await showEditor();throw error;}}
+  /** Edit is hidden during capture; reveal it so a real failure is never silent. Cancellation stays quiet. */
+  async function revealCaptureFailure(reason:unknown):Promise<never>{
+    if(!(reason instanceof NativeOperationError&&reason.code==="cancelled"))await showEditor().catch(()=>{});
+    throw reason;
+  }
   function capture(mode: CaptureMode) {
     void operate(async () => {
       setCapturing(true);
@@ -292,7 +299,7 @@ export default function Workspace() {
           const available = await readRepeatAreaAvailable().catch(() => false);
           if (mounted.current) { setHasRepeatArea(available); if(!instant)setNotice(available ? "Area opened in editor. Repeat Region uses this selection." : "Area opened in editor. macOS did not provide repeat coordinates; select again to update Repeat Region."); }
         }
-      } finally {
+      } catch (reason) { await revealCaptureFailure(reason); } finally {
         if (mounted.current) setCapturing(false);
       }
     },true);
@@ -344,7 +351,7 @@ export default function Workspace() {
     void operate(async () => {
       setCapturing(true);
       try { const instant=await captureUploadMode();await finishCapture(await captureRepeatArea(instant),instant); }
-      catch (reason) { if (reason instanceof NativeOperationError && ["display_changed", "repeat_unavailable"].includes(reason.code)) setHasRepeatArea(false); void readRepeatAreaAvailable().catch(() => {}); throw reason; }
+      catch (reason) { if (reason instanceof NativeOperationError && ["display_changed", "repeat_unavailable"].includes(reason.code)) setHasRepeatArea(false); void readRepeatAreaAvailable().catch(() => {}); await revealCaptureFailure(reason); }
       finally { if (mounted.current) setCapturing(false); }
     },true);
   }
@@ -353,6 +360,7 @@ export default function Workspace() {
     void operate(async () => {
       setCapturing(true);
       try { const instant=await captureUploadMode();await finishCapture(await captureActiveWindow(instant),instant); }
+      catch (reason) { await revealCaptureFailure(reason); }
       finally { if (mounted.current) setCapturing(false); }
     },true);
   }

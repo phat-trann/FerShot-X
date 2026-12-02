@@ -3,7 +3,9 @@ use crate::imaging::NativeError;
 use std::{fs,path::{Path,PathBuf},io::Write};
 use tauri::Manager;
 fn fail()->NativeError{NativeError::new("recording_storage","The local recording could not be read or saved.")}
-pub fn root(app:&tauri::AppHandle)->Result<PathBuf,NativeError>{let p=app.path().app_cache_dir().map_err(|_|fail())?.join("recordings-v1");if fs::symlink_metadata(&p).is_ok_and(|m|m.file_type().is_symlink()){return Err(fail())}fs::create_dir_all(&p).map_err(|_|fail())?;#[cfg(unix)]{use std::os::unix::fs::PermissionsExt;fs::set_permissions(&p,fs::Permissions::from_mode(0o700)).map_err(|_|fail())?;}Ok(p)}
+// Creation and 0700 permissions are applied once per resolved root; the symlink check still runs per call.
+static PREPARED:std::sync::Mutex<Option<PathBuf>>=std::sync::Mutex::new(None);
+pub fn root(app:&tauri::AppHandle)->Result<PathBuf,NativeError>{let p=app.path().app_cache_dir().map_err(|_|fail())?.join("recordings-v1");let m=fs::symlink_metadata(&p);if m.as_ref().is_ok_and(|m|m.file_type().is_symlink()){return Err(fail())}let mut prepared=PREPARED.lock().unwrap_or_else(|error|error.into_inner());if m.is_ok_and(|m|m.is_dir())&&prepared.as_ref()==Some(&p){return Ok(p)}fs::create_dir_all(&p).map_err(|_|fail())?;#[cfg(unix)]{use std::os::unix::fs::PermissionsExt;fs::set_permissions(&p,fs::Permissions::from_mode(0o700)).map_err(|_|fail())?;}*prepared=Some(p.clone());Ok(p)}
 pub fn folder(app:&tauri::AppHandle,id:&str)->Result<PathBuf,NativeError>{if !valid_id(id){return Err(invalid())}let root=root(app)?;let p=root.join(id);if p.exists(){let m=fs::symlink_metadata(&p).map_err(|_|fail())?;if !m.is_dir()||m.file_type().is_symlink(){return Err(fail())}}Ok(p)}
 pub fn write(path:&Path,bytes:&[u8])->Result<(),NativeError>{
  let parent=path.parent().ok_or_else(fail)?;let mut file=tempfile::NamedTempFile::new_in(parent).map_err(|_|fail())?;
@@ -27,7 +29,9 @@ pub fn list(app:&tauri::AppHandle)->Result<Vec<LibraryClip>,NativeError>{
 }
 fn expired(clip:&Clip,time:u64,retained:usize,used:u64)->bool{time.saturating_sub(clip.created_at)>30*86400000||retained>=200||used.saturating_add(clip.byte_size)>5*1024*1024*1024}
 pub fn prune(app:&tauri::AppHandle,pinned:&std::collections::HashSet<String>)->Result<usize,NativeError>{
- let mut removed=0;let mut used=0u64;let mut retained=0;let time=now();for row in list(app)?{let clip=row.clip;if !pinned.contains(&clip.id)&&expired(&clip,time,retained,used){remove(app,&clip.id)?;removed+=1;}else{used=used.saturating_add(clip.byte_size);retained+=1;}}Ok(removed)
+ let mut removed=0;let mut failed=false;let mut used=0u64;let mut retained=0;let time=now();for row in list(app)?{let clip=row.clip;if !pinned.contains(&clip.id)&&expired(&clip,time,retained,used){if remove(app,&clip.id).is_ok(){removed+=1;}else{failed=true;}}else{used=used.saturating_add(clip.byte_size);retained+=1;}}
+ // One undeletable clip must not block retention of later clips; report it once per pass.
+ if failed{crate::diagnostics::record(app,crate::diagnostics::Area::Capture,crate::diagnostics::Event::Failed,crate::diagnostics::Code::RecordingFailed);}Ok(removed)
 }
 pub fn now()->u64{std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis()as u64}
 

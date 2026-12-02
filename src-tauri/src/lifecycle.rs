@@ -1,4 +1,4 @@
-use crate::imaging::{NativeError, NativeJobs, validate_window_label};
+use crate::imaging::{NativeError, validate_window_label};
 use tauri::{Manager,Emitter};
 
 #[cfg(target_os="macos")]
@@ -263,16 +263,6 @@ pub fn set_workspace_on_top(window: tauri::WebviewWindow, enabled: bool) -> Resu
             secondary.set_always_on_top(enabled).map_err(|error| NativeError::new("window_failed",error.to_string()))?;
         }
     }
-    Ok(())
-}
-
-#[tauri::command]
-pub fn quit_application(window: tauri::WebviewWindow, jobs: tauri::State<'_, NativeJobs>) -> Result<(), NativeError> {
-    crate::preferences_window::validate_label(window.label())?;
-    let _ = jobs;
-    crate::shortcuts::clear_on_close(window.app_handle())?;
-    crate::dragging::clear_on_close(&window.app_handle().state::<crate::dragging::DragStore>())?;
-    window.app_handle().exit(0);
     Ok(())
 }
 

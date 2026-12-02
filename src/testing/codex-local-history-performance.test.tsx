@@ -9,6 +9,9 @@ describe("successful upload cache removal",()=>{
  it("coalesces simultaneous removals and skips already completed IDs",async()=>{
   const {result}=renderHook(()=>useLocalHistory());await act(async()=>{await Promise.all([result.current.forget("uploaded","uploaded-revision"),result.current.forget("uploaded","uploaded-revision")]);});await act(async()=>{await result.current.forget("uploaded","uploaded-revision");});expect(api.remove).toHaveBeenCalledTimes(1);
  });
+ it("does not re-ask native for an entry that is already gone or newer",async()=>{
+  api.remove.mockResolvedValue(false);const {result}=renderHook(()=>useLocalHistory());for(let i=0;i<3;i++)await act(async()=>{await result.current.forget("old-upload","old-revision");});expect(api.remove).toHaveBeenCalledTimes(1);
+ });
  it("allows a failed removal to retry on a later queue update",async()=>{
   api.remove.mockRejectedValueOnce(new Error("synthetic cache busy"));const {result}=renderHook(()=>useLocalHistory());await act(async()=>{await expect(result.current.forget("uploaded","uploaded-revision")).rejects.toThrow("synthetic cache busy");});expect(result.current.error).toContain("Local history");await act(async()=>{await result.current.forget("uploaded","uploaded-revision");});expect(api.remove).toHaveBeenCalledTimes(2);
  });

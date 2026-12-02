@@ -7,9 +7,6 @@ export async function openPreferencesWindow(tab?: "general" | "hotkeys" | "uploa
   if (!popup) throw new Error("Allow the Settings window to open, then retry.");
   popup.focus();
 }
-export async function closePreferencesWindow(): Promise<void> {
-  if (isTauri()) await invoke("close_preferences_window"); else window.close();
-}
 export async function listenPreferencesChanged(handler: () => void): Promise<() => void> {
   if (!isTauri()) return () => {};
   const { listen } = await import("@tauri-apps/api/event");

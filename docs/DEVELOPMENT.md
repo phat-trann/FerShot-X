@@ -36,7 +36,7 @@ The only Swift feature code is `src-tauri/live-text`, a dependency-free Swift pa
 
 Library sends the loaded PNG to Rust only after explicit Live Text activation. PNGs are bounded to 32 MiB base64/32 megapixels, viewport/caller/request IDs are validated, and native analysis is limited to two in-flight tasks with one displayed view. Results/text stay in native memory; the renderer receives only enum status. App-owned IPC contains no extracted text. Close/image changes cancel ownership; stale completions cannot attach to a newer view. Native scroll views are clipped to the Library preview and hidden under DOM modals/loading overlays.
 
-Safe checks: `cargo test --locked --manifest-path src-tauri/Cargo.toml --lib live_text::`; `xcrun swiftc -parse-as-library -target arm64-apple-macosx12.0 src-tauri/live-text/Sources/FerShotLiveText/LiveText.swift tests/native/live-text-checks.swift -Xlinker -weak_framework -Xlinker VisionKit -o artifacts/live-text-checks`, followed by `artifacts/live-text-checks`; injected browser `tests/e2e/codex-c178.spec.ts`. These do not invoke real recognition or the clipboard. Installed text selection, native menu/⌘C, window placement and physical gestures require manual verification.
+Safe checks: `cargo test --locked --manifest-path src-tauri/Cargo.toml --lib live_text::`; injected browser `tests/e2e/codex-c178.spec.ts`. These do not invoke real recognition or the clipboard. Installed text selection, native menu/⌘C, window placement and physical gestures require manual verification.
 
 ### Failure diagnostics
 

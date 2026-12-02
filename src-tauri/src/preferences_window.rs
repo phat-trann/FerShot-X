@@ -34,11 +34,6 @@ pub(crate) fn open_tab(app: &tauri::AppHandle, tab: Option<&str>) -> Result<(), 
 pub async fn open_preferences_window(tab: Option<String>, window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<(), NativeError> {
     crate::library_window::validate_reader(window.label())?; open_tab(&app,tab.as_deref())
 }
-#[tauri::command]
-pub fn close_preferences_window(window: tauri::WebviewWindow) -> Result<(), NativeError> {
-    if window.label() != LABEL { return Err(NativeError::new("forbidden_window", "Only Settings may close this window.")); }
-    window.close().map_err(|e| NativeError::new("preferences_window_failed", e.to_string()))
-}
 #[cfg(test)]
 mod tests {
     #[test] fn settings_scope_does_not_grant_image_or_secondary_window_privileges() {

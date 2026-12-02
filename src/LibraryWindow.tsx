@@ -36,6 +36,16 @@ const previewKey=(item:FtpQueueItem)=>JSON.stringify([item.id,item.url,item.stat
 const key=(row:Row)=>`${row.kind}:${row.id}`;
 const bytes=(n:number)=>n<1024?`${n} B`:n<1048576?`${(n/1024).toFixed(1)} KB`:`${(n/1048576).toFixed(1)} MB`;
 const dateFormatter=new Intl.DateTimeFormat("en-GB",{year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"});
+const timeFormatter=new Intl.DateTimeFormat("en-GB",{hour:"2-digit",minute:"2-digit"});
+const dayFormatter=new Intl.DateTimeFormat("en-GB",{day:"numeric",month:"short"});
+const yearDayFormatter=new Intl.DateTimeFormat("en-GB",{day:"numeric",month:"short",year:"numeric"});
+/** Compact list date: Today/Yesterday/day-month, full timestamp stays in the title tooltip. */
+export function relativeRowDate(date:Date,now=new Date()){
+ const start=(value:Date)=>new Date(value.getFullYear(),value.getMonth(),value.getDate()).getTime();
+ const days=Math.round((start(now)-start(date))/86400000),time=timeFormatter.format(date);
+ if(days===0)return `Today, ${time}`;if(days===1)return `Yesterday, ${time}`;
+ return `${(date.getFullYear()===now.getFullYear()?dayFormatter:yearDayFormatter).format(date)}, ${time}`;
+}
 let thumbnailChain=Promise.resolve();
 const thumbnailCache=new Map<string,{src:string;time:number}>();
 const Thumbnail=memo(function Thumbnail({row}:{row:Row}){
@@ -179,12 +189,13 @@ export default function LibraryWindow(){
   };
  },[]);
  const uploaded=useMemo(()=>{
-  const published=(id:string,revision:string|undefined)=>!!revision&&ftp.some(item=>item.status==="success"&&item.sourceId===id&&item.sourceRevision===revision);
+  const done=new Set(ftp.filter(item=>item.status==="success"&&item.sourceRevision).map(item=>`${item.sourceId}\0${item.sourceRevision}`));
+  const published=(id:string,revision:string|undefined)=>!!revision&&done.has(`${id}\0${revision}`);
   return new Set([...local.filter(entry=>published(entry.id,entry.sourceRevision)).map(entry=>entry.id),...videos.filter(clip=>published(clip.id,clip.revision)).map(clip=>clip.id)]);
  },[ftp,local,videos]);
  const visibleLocal=useMemo(()=>local.filter(entry=>!uploaded.has(entry.id)),[local,uploaded]);
  const rows=useMemo<Row[]>(()=>{const list:Row[]=tab==="local"?[...visibleLocal.map(e=>({kind:"local" as const,id:e.id,revision:e.sourceRevision??String(e.revision??0),name:e.name,time:e.createdAt,size:e.byteSize,width:e.width,height:e.height})),...videos.filter(clip=>!uploaded.has(clip.id)).map(clip=>({kind:"local" as const,id:clip.id,revision:clip.revision??clip.id,name:clip.name,time:clip.createdAt,size:clip.byteSize,width:clip.width,height:clip.height,video:clip,isVideo:true}))]:ftp.map(e=>({kind:"ftp",id:e.id,name:e.name,time:e.createdAt,upload:e,isVideo:e.remotePath.endsWith(".mp4")}));return list.sort((a,b)=>b.time-a.time);},[tab,visibleLocal,ftp,videos,uploaded]);
- const dates=useMemo(()=>new Map(rows.map(row=>{const date=new Date(row.time);return [row.time,{iso:date.toISOString(),display:dateFormatter.format(date)}];})),[rows]);
+ const dates=useMemo(()=>new Map(rows.map(row=>{const date=new Date(row.time);return [row.time,{iso:date.toISOString(),display:relativeRowDate(date),full:dateFormatter.format(date)}];})),[rows]);
  const current=rows.find(row=>key(row)===selected);
  const rowIds=rows.map(key).join("|");
  useEffect(()=>{if(busy||current||(!autoPick.current&&selected===null))return;const retained=rows.filter(row=>selection.has(key(row)));const first=retained[0]??rows[0];if(!first)return;autoPick.current=false;anchor.current=key(first);setSelected(key(first));setSelection(retained.length?new Set(retained.map(key)):new Set([key(first)]));},[tab,rowIds,selected,busy]);
@@ -267,7 +278,14 @@ export default function LibraryWindow(){
   }
  }
  function deleteSelection(){if(busy||selectionBusy||!selectedRows.length)return;if(tab==="ftp")setPendingDelete(selectedRows);else void run(()=>removeSelection());}
- useEffect(()=>{
+ // Latest-handler ref: listeners attach once while still seeing the current selection/busy state.
+ const shortcuts=useRef<{keydown:(event:KeyboardEvent)=>void;copy:(event:Event)=>void}|null>(null);
+ useEffect(()=>{const keydown=(event:KeyboardEvent)=>shortcuts.current?.keydown(event),copy=(event:Event)=>shortcuts.current?.copy(event);
+  // Native Edit > Copy in WKWebView can dispatch copy without a keydown event.
+  window.addEventListener("keydown",keydown);window.addEventListener("copy",copy);
+  return()=>{window.removeEventListener("keydown",keydown);window.removeEventListener("copy",copy);};
+ },[]);
+ {
   const blocked=(event:Event)=>{
    if(event.defaultPrevented||document.hidden||pendingDelete.length||document.querySelector('[aria-modal="true"]'))return true;
    const target=event.target instanceof Element?event.target:document.activeElement;
@@ -281,10 +299,8 @@ export default function LibraryWindow(){
    else if(modified&&!event.altKey&&!event.shiftKey&&pressed==="c")copy(event);
    else if(!event.altKey&&["Backspace","Delete"].includes(event.key)&&selectedRows.length){event.preventDefault();deleteSelection();}
   };
-  // Native Edit > Copy in WKWebView can dispatch copy without a keydown event.
-  window.addEventListener("keydown",keydown);window.addEventListener("copy",copy);
-  return()=>{window.removeEventListener("keydown",keydown);window.removeEventListener("copy",copy);};
- });
+  shortcuts.current={keydown,copy};
+ }
  function selectTab(value:string,fromRecording=false){if((busy&&!fromRecording)||value===activeTab.current)return;activeTab.current=value as LibraryKind;autoPick.current=true;setTab(activeTab.current);setSelected(null);setSelection(new Set());anchor.current=null;setError("");}
  const issue=error||previewError||recordingError||collectionError;
  return <main className="library-window" aria-label="Library">
@@ -293,10 +309,10 @@ export default function LibraryWindow(){
    <Tabs value={tab} onValueChange={selectTab}><TabsList className="library-tabs" aria-label="Library source"><TabsTrigger value="local">Local <span>{rows.length&&tab==="local"?rows.length:visibleLocal.length+videos.filter(clip=>!uploaded.has(clip.id)).length}</span></TabsTrigger><TabsTrigger value="ftp">FTP <span>{ftp.length}</span></TabsTrigger></TabsList></Tabs>
    <div className="library-rows" role="listbox" aria-busy={listing} aria-multiselectable="true" aria-label={`${tab==="local"?"Local":"FTP"} images`}>
     {rows.map((row,index)=><Button variant="plain" type="button" key={key(row)} className="library-row" role="option" aria-busy={opening?.key===key(row)} aria-selected={selection.has(key(row))} aria-current={selection.has(key(row))?"true":undefined} onClick={event=>choose(row,event.shiftKey,event.metaKey||event.ctrlKey)} onDoubleClick={()=>void run(()=>row.kind==="local"?openEdit(row):openFtpInBrowser(row.id))} onKeyDown={event=>{if(["ArrowDown","ArrowUp","Home","End"].includes(event.key)){event.preventDefault();const next=event.key==="Home"?0:event.key==="End"?rows.length-1:(index+(event.key==="ArrowDown"?1:-1)+rows.length)%rows.length;choose(rows[next]!,event.shiftKey);(event.currentTarget.parentElement?.children[next] as HTMLElement)?.focus();}}}>
-     <span className="library-row-thumbnail">{row.video?<span className="library-thumbnail">{row.video.poster?<img src={row.video.poster} alt="" loading="lazy"/>:<VideoIcon size={22} aria-hidden="true"/>}</span>:<Thumbnail row={row}/>}{opening?.key===key(row)&&<span className="library-row-opening"><LoadingState>Opening image in Edit</LoadingState></span>}</span><span className="library-row-info"><strong>{row.upload?row.upload.remotePath:row.name}</strong><span>{row.upload?<>{row.name} · <span className="status-badge" data-tone={uploadTone(row.upload.status)}>{row.upload.status}</span></>:`${row.width} × ${row.height} · ${row.video?`${formatTime(row.video.durationMs)} · `:""}${bytes(row.size??0)}`}</span><time dateTime={dates.get(row.time)!.iso}>{dates.get(row.time)!.display}</time></span>{row.upload&&<CloudUpload size={15} aria-hidden="true"/>}
+     <span className="library-row-thumbnail">{row.video?<span className="library-thumbnail">{row.video.poster?<img src={row.video.poster} alt="" loading="lazy"/>:<VideoIcon size={22} aria-hidden="true"/>}</span>:<Thumbnail row={row}/>}{opening?.key===key(row)&&<span className="library-row-opening"><LoadingState>Opening image in Edit</LoadingState></span>}</span><span className="library-row-info"><strong>{row.upload?row.upload.remotePath:row.name}</strong><span>{row.upload?<>{row.name} · <span className="status-badge" data-tone={uploadTone(row.upload.status)}>{row.upload.status}</span></>:`${row.width} × ${row.height} · ${row.video?`${formatTime(row.video.durationMs)} · `:""}${bytes(row.size??0)}`}</span><time dateTime={dates.get(row.time)!.iso} title={dates.get(row.time)!.full}>{dates.get(row.time)!.display}</time></span>{row.upload&&<CloudUpload size={15} aria-hidden="true"/>}
     </Button>)}
     {!rows.length&&(listing?<LoadingState>Loading library…</LoadingState>:listError?null:<div className="library-empty"><p>{tab==="local"?"No local images.":"No uploads."}</p></div>)}
-   </div>{selectedRows.length>0&&<div className="library-bulk-actions" role="group" aria-label="Selected images"><span>{selectedRows.length} selected</span><ToolHint label={tab==="ftp"?"Copy Links":"Copy Images"} shortcut="⌘C"><Button variant="outline" size="icon" aria-label={tab==="ftp"?"Copy links":"Copy images"} disabled={busy} onClick={()=>void run(copySelection)}><Copy size={16}/></Button></ToolHint>{tab==="ftp"&&<ToolHint label="Remove History"><Button icon={ListX} variant="warning" size="icon" aria-label="Remove history" disabled={busy||selectionBusy} onClick={()=>void run(()=>removeSelection())}/></ToolHint>}<ToolHint label={tab==="ftp"?"Delete Selected From FTP":"Delete Selected"} shortcut="⌫"><Button aria-label={tab==="ftp"?"Delete selected from FTP":"Delete selected"} variant="destructive" size="icon" disabled={busy||selectionBusy} onClick={deleteSelection}><Trash2 size={16}/></Button></ToolHint></div>}<footer><span>{tab==="local"?"Retained for 30 days":""}</span><Button variant="ghost" size="icon" aria-label="Settings" onClick={()=>void run(()=>openPreferencesWindow())}><Settings2 size={16}/></Button></footer>
+   </div>{selectedRows.length>0&&<div className="library-bulk-actions" role="group" aria-label="Selected images"><span>{selectedRows.length} selected</span><ToolHint label={tab==="ftp"?"Copy Links":"Copy Images"} shortcut="⌘C"><Button variant="outline" size="icon" aria-label={tab==="ftp"?"Copy links":"Copy images"} disabled={busy} onClick={()=>void run(copySelection)}><Copy size={16}/></Button></ToolHint>{tab==="ftp"&&<ToolHint label="Remove History"><Button icon={ListX} variant="outline" size="icon" aria-label="Remove history" disabled={busy||selectionBusy} onClick={()=>void run(()=>removeSelection())}/></ToolHint>}<ToolHint label={tab==="ftp"?"Delete Selected From FTP":"Delete Selected"} shortcut="⌫"><Button aria-label={tab==="ftp"?"Delete selected from FTP":"Delete selected"} variant="destructive" size="icon" disabled={busy||selectionBusy} onClick={deleteSelection}><Trash2 size={16}/></Button></ToolHint></div>}<footer><span>{tab==="local"?"Retained for 30 days":""}</span><Button variant="ghost" size="icon" aria-label="Settings" onClick={()=>void run(()=>openPreferencesWindow())}><Settings2 size={16}/></Button></footer>
   </aside>
   <section className="library-detail" aria-label="Image preview" aria-busy={listing||loading||!!opening}>
    <header>

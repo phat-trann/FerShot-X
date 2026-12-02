@@ -1,4 +1,4 @@
-import type { ShortcutBinding } from "../hotkey-panel/HotkeyPanel";
+import type { ShortcutBinding } from "./types";
 import {
   GLOBAL_ACTIONS_V2,
   emptyGlobalBindingsV2,

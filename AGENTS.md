@@ -1,5 +1,17 @@
 # Agent instructions
 
+## C202 authorized 1.6.7 publication (2026-12-02)
+
+User requests pushing C200 and C201. Publish accepted Retina pointer-display correction, nonfatal startup geometry and truthful Edit fallback messages as synchronized 1.6.7 via normal main commit/push. Verify snapshots and release checks. Preserve signing/updater workflow, historical releases, permissions, credentials and media. No local bundle or live OS actions. Finish at confirmed push without waiting for CI; installed acceptance remains pending.
+
+## C201 recoverable sizing fallback UI (2026-12-02)
+
+Newest installed errors still report 1.6.6; C200 coordinate correction is not published yet. A sizing failure must retain its IPC log but pass through the committed-canvas presentation gate, without showing a failure banner when Edit opens successfully. Keep actual show failures visible and ignore stale show-error completions. Apply equivalent nonfatal sizing behavior to Video Edit. Validate injected sizing/show failures and existing presentation cancellation; no version bump or publication until requested.
+
+## C200 Retina pointer-display geometry and startup panic correction (2026-12-02)
+
+New 1.6.6 logs show setup panic at pinned Tauri app.rs:1444 and repeated Edit geometry errors. Pinned Tao cursor_position transforms AppKit coordinates to physical pixels, while monitor_from_point compares CoreGraphics desktop-point bounds. Resolve pointer display through the existing CoreGraphics adapter and query monitor by an unscaled interior point; preserve negative/mixed-DPI displays and fail rather than guessing primary. Initial window geometry failure logs and defers retry instead of aborting app setup. Test generated geometry only; no live pointer/capture/permission actions or publication. Keep 1.6.6 until user requests push; installed acceptance remains pending.
+
 ## C199 release regression repair and authorized 1.6.6 push (2026-12-02)
 
 CI for 1.6.5 fails before packaging because a clipboard diagnostic test expects the retired renderer_ipc stage. Update the assertion to native_dispatch, retain the real structured-error/clipboard request checks, and run the complete unit suite plus release fast gates. Publish accumulated 1.6.5 changes and this test repair as synchronized 1.6.6 via normal main push. Preserve historical releases, signing, workflow and user data. Finish at confirmed push without waiting for CI; installed acceptance remains separate.

@@ -6146,6 +6146,36 @@
       "shared_claim": "root-wiring",
       "owned_paths": "src/testing/copilot-clipboard-boundary.test.ts; release metadata/docs; normal main push",
       "inputs": "User reports failed 1.6.5 release; GitHub job annotations and full unit reproduction"
+    },
+    {
+      "id": "C200",
+      "agent": "codex",
+      "title": "Correct Retina pointer monitor coordinates and recover startup geometry failure",
+      "state": "READY",
+      "work_kind": "integration",
+      "shared_claim": "root-wiring",
+      "owned_paths": "src-tauri/src/lifecycle.rs; src-tauri/src/display_capture.rs; src-tauri/src/diagnostics.rs; src/platform/diagnostic-operations.json; docs/agents/codex/C200-pointer-monitor.md",
+      "inputs": "Installed 1.6.6 geometry failures, setup panic and pinned Tauri/Tao source"
+    },
+    {
+      "id": "C201",
+      "agent": "codex",
+      "title": "Keep recoverable sizing fallback logged without false Edit failure banner",
+      "state": "READY",
+      "work_kind": "integration",
+      "shared_claim": "root-wiring",
+      "owned_paths": "src/Workspace.tsx; src/features/recording/VideoWorkspace.tsx; tests/e2e/codex-v1-editor.spec.ts; docs/agents/codex/C201-sizing-fallback.md",
+      "inputs": "User repeatedly sees sizing warning; latest logs still show installed 1.6.6"
+    },
+    {
+      "id": "C202",
+      "agent": "codex",
+      "title": "Publish C200/C201 as 1.6.7",
+      "state": "READY",
+      "work_kind": "integration",
+      "shared_claim": "root-wiring",
+      "owned_paths": "Accepted C200/C201 snapshots; product metadata; release docs; normal main push",
+      "inputs": "User explicitly requests push"
     }
   ],
   "allocation": "Codex sole active client; external Antigravity and Copilot inactive; preserve historical authorship.",
@@ -6345,7 +6375,10 @@
       "C196",
       "C197",
       "C198",
-      "C199"
+      "C199",
+      "C200",
+      "C201",
+      "C202"
     ],
     "copilot": []
   },

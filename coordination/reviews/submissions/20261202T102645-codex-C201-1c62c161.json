@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "id": "20261202T102645-codex-C201-1c62c161",
+  "created_at": "2026-12-02T10:26:45.766849+07:00",
+  "agent": "codex",
+  "request": "sizing-fallback-message-20261202",
+  "task": "C201",
+  "completion": "done",
+  "summary": "Keep recoverable sizing failures in diagnostics without a false Edit failure banner; retain fresh-canvas gating, visible show failures and stale-error protection; apply to Video Edit.",
+  "files": [
+    "AGENTS.md",
+    "coordination/build-tasks.json",
+    "src/Workspace.tsx",
+    "src/features/recording/VideoWorkspace.tsx",
+    "tests/e2e/codex-v1-editor.spec.ts",
+    "docs/agents/codex/C201-sizing-fallback.md"
+  ],
+  "file_sha256": {
+    "AGENTS.md": "04a0c178cfa81141982246b8ace5f04e08c02df33bcdb2d08bbd5c72894187b9",
+    "coordination/build-tasks.json": "4204d58943734d464ac605664dcd4e74e6d964448ccaebd59952ce9abbdc26fa",
+    "src/Workspace.tsx": "1cb9b1865f4b36572ee2e65286ed663189014121ec8f2eed53b7ca7ce3042e4d",
+    "src/features/recording/VideoWorkspace.tsx": "fb48468a1103130e393153f970336bfd2130752c61201847b2d23e2247cbf51c",
+    "tests/e2e/codex-v1-editor.spec.ts": "7c51074f9e0fe9750a834969b7d726df8fc99478cf945899e0cc0f559212165d",
+    "docs/agents/codex/C201-sizing-fallback.md": "411f5273873705615dd83519bd0472a4fb5b4cdc185500e361d297676ea2fdbb"
+  },
+  "checks": [
+    "Newest installed diagnostic entries still identify 1.6.6; C200 source correction remains unpublished",
+    "TypeScript and all 473 unit cases passed; seven injected presentation/fallback/cancellation cases passed",
+    "Formatting/lint delegated to Copilot H01; not run"
+  ],
+  "risks": [
+    "C200 root-cause correction preserved and awaiting publication; installed app still requires update/retest. No live capture, bundle, version bump or push."
+  ],
+  "review": "pending"
+}

@@ -335,5 +335,6 @@ for(const showFails of [false,true])test(`capture sizing failure handles Edit fa
  await expect.poll(()=>calls(page,"show_editor")).toHaveLength(2);
  expect(await calls(page,"capture_image")).toHaveLength(1);
  if(showFails)await expect(page.getByRole("alert")).toContainText("Edit could not be opened");
+ else await expect(page.getByRole("alert")).toHaveCount(0);
  await page.waitForTimeout(100);expect(await page.evaluate(()=>(window as any).__UNHANDLED__)).toBe(0);
 });

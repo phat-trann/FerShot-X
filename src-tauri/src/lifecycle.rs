@@ -158,8 +158,11 @@ pub fn hide_workspace(window: tauri::WebviewWindow) -> Result<(), NativeError> {
 }
 
 pub(crate) fn active_monitor(window:&tauri::WebviewWindow)->tauri::Result<tauri::Monitor>{
-    let pointer=window.app_handle().cursor_position()?;
-    window.monitor_from_point(pointer.x,pointer.y)?.ok_or_else(||tauri::Error::Io(std::io::Error::other("The display under the pointer is unavailable.")))
+    #[cfg(target_os="macos")]
+    let (x,y)=crate::display_capture::monitor_lookup_point(crate::display_capture::under_pointer().map_err(|_|tauri::Error::Io(std::io::Error::other("The pointer display is unavailable.")))?);
+    #[cfg(not(target_os="macos"))]
+    let (x,y)={let pointer=window.app_handle().cursor_position()?;(pointer.x,pointer.y)};
+    window.monitor_from_point(x,y)?.ok_or_else(||tauri::Error::Io(std::io::Error::other("The display under the pointer is unavailable.")))
 }
 pub(crate) fn center_in_work_area(origin:(i32,i32),area:(u32,u32),window:(u32,u32))->(i32,i32){
     let offset=|available:u32,size:u32|((available as i64-size as i64).max(0)/2)as i32;
@@ -220,11 +223,10 @@ pub fn setup_main(app:&tauri::AppHandle)->tauri::Result<()> {
         objc2_foundation::NSProcessInfo::processInfo().setProcessName(&objc2_foundation::NSString::from_str("FerShot X"));
     }
     for label in ["main", "library"] { if let Some(main)=app.get_webview_window(label) {
+        let geometry=(|| ->tauri::Result<()> {
         #[cfg(target_os="macos")]
         if label=="library" {
-            library_frame::setup(&main)?;
-            apply_material(&main);
-            continue;
+            return library_frame::setup(&main);
         }
         { let monitor=active_monitor(&main)?;
             let area=monitor.work_area();let (mut width,mut height)=if label=="library"{proportional_geometry(area.size.width,area.size.height,0.75)}else{initial_geometry(area.size.width,area.size.height)};if label=="main"{width=width.min(((height as f64-110.).max(1.)*16./9.).floor()as u32);height=(width as f64*9./16.+110.).round()as u32;}
@@ -233,6 +235,10 @@ pub fn setup_main(app:&tauri::AppHandle)->tauri::Result<()> {
             main.set_size(tauri::PhysicalSize::new(width,height))?;
             main.set_position(tauri::PhysicalPosition::new(area.position.x+((area.size.width-width)/2) as i32,area.position.y+((area.size.height-height)/2) as i32))?;
         }
+        Ok(())
+        })();
+        // Geometry is retried on opening; a disconnected display must not abort app setup.
+        if geometry.is_err(){crate::diagnostics::technical(app,"window_setup",crate::diagnostics::Stage::WindowGeometry,0);}
         apply_material(&main);
     }
     }

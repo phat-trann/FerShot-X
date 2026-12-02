@@ -128,5 +128,6 @@
   "updater_install",
   "updater_notification",
   "updater_restart",
-  "updater_storage"
+  "updater_storage",
+  "window_setup"
 ]

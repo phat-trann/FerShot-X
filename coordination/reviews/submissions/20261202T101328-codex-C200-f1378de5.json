@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "id": "20261202T101328-codex-C200-f1378de5",
+  "created_at": "2026-12-02T10:13:28.778628+07:00",
+  "agent": "codex",
+  "request": "pointer-display-panic-20261202",
+  "task": "C200",
+  "completion": "done",
+  "summary": "Fixed incompatible Retina cursor/monitor coordinate pairing and deferred nonessential startup geometry errors; installed logs confirm 1.6.6 geometry failures and setup panic.",
+  "files": [
+    "AGENTS.md",
+    "coordination/build-tasks.json",
+    "src-tauri/src/display_capture.rs",
+    "src-tauri/src/lifecycle.rs",
+    "src-tauri/src/diagnostics.rs",
+    "src/platform/diagnostic-operations.json",
+    "docs/agents/codex/C200-pointer-monitor.md"
+  ],
+  "file_sha256": {
+    "AGENTS.md": "b6f7bae4d1c5b27db80ddcdedaae1640bd3a845277fafe83b80ede3f4c6b5813",
+    "coordination/build-tasks.json": "e7f477436f8ad69b4be5d0f79a9cf3c67dcb88771b08f531e0fc181f7d0df396",
+    "src-tauri/src/display_capture.rs": "9f4a2ed5196a880a0ccc5df94911bf5544e849b2ccb6a0046be830b30e2896b3",
+    "src-tauri/src/lifecycle.rs": "4e69d3e2061f07bd942fe7271acdb695efac5e203ba0c033294936372a43dc68",
+    "src-tauri/src/diagnostics.rs": "06e6935969837cd5c4e7fa208d244a1ce8c599effaf4c2cb64bc729ec7950de2",
+    "src/platform/diagnostic-operations.json": "f5aba48bd4f1828750e16c0895bd767d90bb4a2d89acd5cb59a87df5307d185b",
+    "docs/agents/codex/C200-pointer-monitor.md": "5e7135273db1ba2c821e5007627a12dab2162d8adecf07bb816beff00ec297ea"
+  },
+  "checks": [
+    "Read installed enum logs and sanitized crash frames; verified pinned Tao 0.37.2 cursor conversion versus CGDisplayBounds lookup and Tauri 2.12.5 setup panic path",
+    "TypeScript passed; all 473 unit cases passed; 4 display, 8 lifecycle and 2 diagnostic coverage/schema native tests passed",
+    "Formatting/lint delegated to Copilot H01; not run"
+  ],
+  "risks": [
+    "Installed startup/Retina/Edit behavior requires manual retest; crash frames alone do not establish every exception cause. No live pointer/capture/permissions, bundle, version bump or publication."
+  ],
+  "review": "pending"
+}

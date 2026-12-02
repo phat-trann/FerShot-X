@@ -135,7 +135,7 @@ export default function Workspace() {
     if(!pending.sized||!pending.prepared)return;
     // A hidden WKWebView can defer image decoding/painting until it is shown.
     // Its newly committed, empty canvas is safe to present with a loading overlay.
-    if(pending.painted||pending.fallback||document.hidden){clearPresentation();void showEditor(pending.requestId).catch(()=>{if(mounted.current)setError("Edit could not be brought forward. Open the image again from Library.");});}
+    if(pending.painted||pending.fallback||document.hidden){clearPresentation();const revision=sessionRevision.current;void showEditor(pending.requestId).catch(()=>{if(mounted.current&&sessionRevision.current===revision)setError("Edit could not be opened. Retry from Library; the image is retained.");});}
     else if(pending.timer===undefined)pending.timer=setTimeout(()=>presentDocument(id,"fallback"),250);
   }
   function retireUnusedImages(){
@@ -159,7 +159,10 @@ export default function Workspace() {
     retainedImages.current=wanted;retireUnusedImages();releaseVideo();setVideoDocument(null);
     sessionRevision.current++;
     clearPresentation();pendingPresentation.current={id:next.id,requestId:next.libraryRequestId,sized:false,prepared:false,painted:false,fallback:false};
-    void fitEditorWindow(next.width,next.height).then(()=>presentDocument(next.id,"sized")).catch(()=>{if(!closeAfterOperation.current&&pendingPresentation.current?.id===next.id){clearPresentation();setError("Edit could not be sized. Open the image again from Library.");void showEditor(next.libraryRequestId).catch(()=>{if(mounted.current)setError("Edit could not be opened. Retry from Library; the image is retained.");});}});
+    void fitEditorWindow(next.width,next.height).then(()=>presentDocument(next.id,"sized")).catch(()=>{
+      // IPC already records the sizing failure. Present the committed canvas at the retained size.
+      presentDocument(next.id,"sized");
+    });
     setEditing(true);
     liveImages.current = [...liveImages.current, next];
     setImages([...liveImages.current]);

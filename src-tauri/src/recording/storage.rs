@@ -28,10 +28,14 @@ pub fn list(app:&tauri::AppHandle)->Result<Vec<LibraryClip>,NativeError>{
  docs.sort_by(|a,b|b.clip.created_at.cmp(&a.clip.created_at));Ok(docs)
 }
 fn expired(clip:&Clip,time:u64,retained:usize,used:u64)->bool{time.saturating_sub(clip.created_at)>30*86400000||retained>=200||used.saturating_add(clip.byte_size)>5*1024*1024*1024}
-pub fn prune(app:&tauri::AppHandle,pinned:&std::collections::HashSet<String>)->Result<usize,NativeError>{
- let mut removed=0;let mut failed=false;let mut used=0u64;let mut retained=0;let time=now();for row in list(app)?{let clip=row.clip;if !pinned.contains(&clip.id)&&expired(&clip,time,retained,used){if remove(app,&clip.id).is_ok(){removed+=1;}else{failed=true;}}else{used=used.saturating_add(clip.byte_size);retained+=1;}}
- // One undeletable clip must not block retention of later clips; report it once per pass.
- if failed{crate::diagnostics::record(app,crate::diagnostics::Area::Capture,crate::diagnostics::Event::Failed,crate::diagnostics::Code::RecordingFailed);}Ok(removed)
+/// Retention candidates only; listing never mutates media.
+pub fn expired_ids(app:&tauri::AppHandle,pinned:&std::collections::HashSet<String>)->Result<Vec<String>,NativeError>{
+ let mut ids=Vec::new();let mut used=0u64;let mut retained=0;let time=now();for row in list(app)?{let clip=row.clip;if !pinned.contains(&clip.id)&&expired(&clip,time,retained,used){ids.push(clip.id);}else{used=used.saturating_add(clip.byte_size);retained+=1;}}Ok(ids)
+}
+/// Remove each clip independently: one undeletable clip must not block the others; report it once per pass.
+pub fn remove_all(app:&tauri::AppHandle,ids:&[String])->usize{
+ let mut removed=0;let mut failed=false;for id in ids{if remove(app,id).is_ok(){removed+=1;}else{failed=true;}}
+ if failed{crate::diagnostics::record(app,crate::diagnostics::Area::Capture,crate::diagnostics::Event::Failed,crate::diagnostics::Code::RecordingFailed);}removed
 }
 pub fn now()->u64{std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis()as u64}
 

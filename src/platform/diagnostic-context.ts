@@ -1,5 +1,5 @@
 import type {LogArea} from "./diagnostics";
-export type DiagnosticStage = "renderer_ipc"|"live_text_analysis"|"live_text_layout"|"image_decode"|"storage_read"|"storage_write"|"ftp_transfer"|"ftp_preview"|"ftp_delete"|"video_render"|"recording_draft"|"settings_read"|"settings_write"|"update_check"|"update_download"|"update_install"|"update_restart"|"window_geometry"|"window_show"|"window_focus"|"window_restore"|"capture_dispatch"|"native_dispatch";
+export type DiagnosticStage = "renderer_ipc"|"live_text_analysis"|"live_text_layout"|"image_decode"|"storage_read"|"storage_write"|"ftp_transfer"|"ftp_preview"|"ftp_delete"|"video_render"|"recording_draft"|"settings_read"|"settings_write"|"update_check"|"update_download"|"update_install"|"update_restart"|"window_geometry"|"window_show"|"window_focus"|"window_restore"|"capture_dispatch"|"native_dispatch"|"action_ignored"|"present_pending";
 /** Fixed command names only; no payload, message, URL, file name or credential inspection. */
 export function diagnosticContext(command:string):{area:LogArea;stage:DiagnosticStage}{
  if(command.startsWith("updater_")||command.includes("update"))return {area:"app",stage:command.includes("restart")?"update_restart":command.includes("download")?"update_download":command.includes("install")?"update_install":"update_check"};

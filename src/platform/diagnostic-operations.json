@@ -110,5 +110,10 @@
   "updater_notification",
   "updater_restart",
   "updater_storage",
-  "window_setup"
+  "window_setup",
+  "capture_present",
+  "capture_job_wait",
+  "global_shortcut",
+  "recording_maintenance",
+  "capture_present_stalled"
 ]

@@ -38,3 +38,12 @@ describe("native adapter boundary", () => {
     expect(create).not.toHaveBeenCalled();
   });
 });
+
+describe("scrolling capture partial messages", () => {
+  it("explains a size limit without a confusing frame ratio", async () => {
+    const { scrollPartialMessage } = await import("./native");
+    expect(scrollPartialMessage({ reason: "limit", acceptedFrames: 5, capturedFrames: 5 })).toContain("maximum length");
+    expect(scrollPartialMessage({ reason: "unaligned", acceptedFrames: 3, capturedFrames: 5 })).toContain("Kept 3 of 5 frames");
+    expect(scrollPartialMessage({ reason: "single", acceptedFrames: 1, capturedFrames: 4 })).toContain("Only the first screen");
+  });
+});

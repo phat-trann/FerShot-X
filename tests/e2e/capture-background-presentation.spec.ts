@@ -45,3 +45,32 @@ test("a cancelled capture stays quiet",async({page})=>{
  await page.waitForTimeout(300);
  expect(await calls(page,"show_editor")).toHaveLength(0);
 });
+
+const diagnostics=(page:Page,operation:string)=>page.evaluate(operation=>(window as any).__CALLS__.filter((call:any)=>call.command==="record_diagnostic"&&call.args.input.operation===operation).map((call:any)=>call.args.input),operation);
+
+test("a capture shortcut dropped while another capture runs is logged with its reason",async({page})=>{
+ await mock(page);await page.addInitScript(()=>{
+  const w=window as any,invoke=w.__TAURI_INTERNALS__.invoke;
+  w.__TAURI_INTERNALS__.invoke=async(command:string,args:any)=>{if(command==="capture_image"){w.__CALLS__.push({command,args});await new Promise(resolve=>{w.__RELEASE_CAPTURE__=resolve;});}return invoke(command,args);};
+ });await page.goto("/?editor");
+ await expect.poll(async()=>(await calls(page,"plugin:event|listen")).some((call:any)=>call.args.event==="fershot-global-action")).toBe(true);
+ await page.evaluate(()=>(window as any).__EMIT__("fershot-global-action","capture-area"));
+ await expect.poll(async()=>(await calls(page,"capture_image")).length).toBe(1);
+ await page.evaluate(()=>(window as any).__EMIT__("fershot-global-action","capture-fullscreen"));
+ await expect.poll(()=>diagnostics(page,"global_shortcut")).toEqual([expect.objectContaining({code:"busy",stage:"action_ignored",event:"failed"})]);
+ await page.evaluate(()=>(window as any).__RELEASE_CAPTURE__());
+});
+
+test("an Edit presentation that never finished is reported with the step it was waiting for",async({page})=>{
+ await mock(page);await page.addInitScript(()=>{
+  const w=window as any,invoke=w.__TAURI_INTERNALS__.invoke;
+  w.__TAURI_INTERNALS__.invoke=async(command:string,args:any)=>{if(command==="fit_editor_window"){w.__CALLS__.push({command,args});return new Promise(()=>{});}return invoke(command,args);};
+ });await page.goto("/?editor");
+ await expect.poll(async()=>(await calls(page,"plugin:event|listen")).some((call:any)=>call.args.event==="fershot-global-action")).toBe(true);
+ await page.evaluate(()=>(window as any).__EMIT__("fershot-global-action","capture-area"));
+ await expect.poll(async()=>(await calls(page,"fit_editor_window")).length).toBe(1);
+ expect(await calls(page,"show_editor")).toHaveLength(0);
+ // The next capture start reports the stalled one even if throttled timers never ran.
+ await page.evaluate(()=>(window as any).__EMIT__("fershot-global-action","capture-area"));
+ await expect.poll(()=>diagnostics(page,"capture_present_stalled")).toEqual([expect.objectContaining({code:"window_failed",stage:"window_geometry"})]);
+});

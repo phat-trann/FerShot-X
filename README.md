@@ -1,4 +1,4 @@
-# FerShot X 1.6.9
+# FerShot X 1.6.10
 
 Capture, annotate and share screenshots or screen recordings from your Mac’s menu bar. Keep editable Local drafts or upload to your own FTP server and copy a ready-to-share link.
 
@@ -16,7 +16,7 @@ The app is signed with a self-signed certificate and is not Apple-notarized. mac
 
 ## Capture and edit
 
-Choose **Capture Screen**, **Capture Area** or **Scrolling Capture** from the menu-bar menu. **More** includes repeat-area and window capture, Open File and Load From Clipboard. Capture Screen uses the display under the pointer. Press Escape to cancel an ordinary capture or finish a scrolling capture with the images collected so far.
+Choose **Capture Screen**, **Capture Area** or **Scrolling Capture** from the menu-bar menu. **More** includes repeat-area and window capture, Open File and Load From Clipboard. Capture Screen uses the display under the pointer. Press Escape to cancel an ordinary capture or finish a scrolling capture with the images collected so far. Scrolling capture stops by itself at the end of the page or at its maximum length (about 16 megapixels, up to 16,384 pixels tall); if later frames do not line up, it keeps the part that did and tells you why.
 
 A captured image opens in Edit. Draw arrows, rectangles, ellipses or freehand strokes; add text, counters, highlights, spotlights, magnifiers or editable blur. Use **Add Image** to insert another file or capture into the current image.
 
@@ -115,4 +115,4 @@ No placeholder screenshots are displayed until these files are supplied.
 
 ## Development and release notes
 
-See [development instructions](docs/DEVELOPMENT.md), [1.6.9 release notes](docs/releases/1.6.9.md) and [updater configuration](docs/releases/UPDATES.md). UI conventions are documented in the [interface system](docs/design/INTERFACE.md). Third-party notices are in [docs/third-party](docs/third-party).
+See [development instructions](docs/DEVELOPMENT.md), [1.6.10 release notes](docs/releases/1.6.10.md) and [updater configuration](docs/releases/UPDATES.md). UI conventions are documented in the [interface system](docs/design/INTERFACE.md). Third-party notices are in [docs/third-party](docs/third-party).

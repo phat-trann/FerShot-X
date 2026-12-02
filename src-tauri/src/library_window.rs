@@ -45,6 +45,7 @@ pub fn editor_size(image:(u32,u32),available:(f64,f64))->(f64,f64){
 }
 #[tauri::command]pub fn fit_editor_window(width:u32,height:u32,video:Option<bool>,window:tauri::WebviewWindow)->Result<(),NativeError>{
  crate::imaging::validate_window_label(window.label())?;if width==0||height==0||width>16384||height>16384{return Err(NativeError::new("invalid_input","Invalid image dimensions."))}
+ let result=(|| {
  // Resolve the user's active display, not the hidden editor's stale monitor.
  let monitor=crate::lifecycle::active_monitor(&window).map_err(|_|NativeError::new("window_failed","Move the pointer onto the display where Edit should open."))?;
  let area=monitor.work_area();let scale=monitor.scale_factor();
@@ -59,6 +60,9 @@ pub fn editor_size(image:(u32,u32),available:(f64,f64))->(f64,f64){
  let(x,y)=crate::lifecycle::center_in_work_area((area.position.x,area.position.y),(area.size.width,area.size.height),(actual.width,actual.height));
  window.set_position(tauri::PhysicalPosition::new(x,y)).map_err(|_|NativeError::new("window_failed","Edit could not be positioned on the active display."))?;
  Ok(())
+ })();
+ if result.is_err(){crate::diagnostics::technical(window.app_handle(),"fit_editor_window",crate::diagnostics::Stage::WindowGeometry,0);}
+ result
 }
 
 #[cfg(test)]mod geometry_tests{#[test]fn editor_is_sixteen_nine_and_bounded_by_eighty_percent(){for image in [(120,60),(4000,6000),(6000,4000)]{let(w,h)=super::editor_size(image,(1440.,900.));assert!((w/(h-110.)-16./9.).abs()<0.0001);assert!(w<=1152.&&h<=720.);}let(small,_)=super::editor_size((120,60),(1440.,900.));let(large,_)=super::editor_size((6000,4000),(1440.,900.));assert!(small<large);}}

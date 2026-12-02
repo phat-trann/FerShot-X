@@ -328,3 +328,12 @@ for(const cancel of ["next capture","close"])test(`deferred capture presentation
   await page.keyboard.press("Meta+c");await page.keyboard.press("Delete");expect(await calls(page,"copy_text")).toHaveLength(1);await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await page.evaluate(()=>(window as any).__RELEASE_LIBRARY_COPY__());await expect(page.getByRole("button",{name:"Copy links",exact:true})).toBeEnabled();await page.keyboard.press("Delete");await expect(page.getByRole("alertdialog")).toBeVisible();expect(await calls(page,"ftp_delete_remote")).toHaveLength(0);
  });
+
+for(const showFails of [false,true])test(`capture sizing failure handles Edit fallback without unhandled rejection (showFails=${showFails})`,async({page})=>{
+ await openImage(page,false);await expect.poll(()=>calls(page,"show_editor")).toHaveLength(1);
+ await page.evaluate(showFails=>{const w=window as any,invoke=w.__TAURI_INTERNALS__.invoke;w.__UNHANDLED__=0;window.addEventListener("unhandledrejection",()=>w.__UNHANDLED__++);w.__TAURI_INTERNALS__.invoke=async(command:string,args:any)=>{if(command==="fit_editor_window")throw {code:"window_failed",message:"Synthetic display query failure"};if(command==="show_editor"&&showFails){w.__CALLS__.push({command,args});throw {code:"window_failed",message:"Synthetic window failure"};}return invoke(command,args);};w.__EMIT__("fershot-menu-action","capture-area");},showFails);
+ await expect.poll(()=>calls(page,"show_editor")).toHaveLength(2);
+ expect(await calls(page,"capture_image")).toHaveLength(1);
+ if(showFails)await expect(page.getByRole("alert")).toContainText("Edit could not be opened");
+ await page.waitForTimeout(100);expect(await page.evaluate(()=>(window as any).__UNHANDLED__)).toBe(0);
+});

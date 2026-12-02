@@ -159,7 +159,7 @@ export default function Workspace() {
     retainedImages.current=wanted;retireUnusedImages();releaseVideo();setVideoDocument(null);
     sessionRevision.current++;
     clearPresentation();pendingPresentation.current={id:next.id,requestId:next.libraryRequestId,sized:false,prepared:false,painted:false,fallback:false};
-    void fitEditorWindow(next.width,next.height).then(()=>presentDocument(next.id,"sized")).catch(()=>{if(!closeAfterOperation.current&&pendingPresentation.current?.id===next.id){clearPresentation();setError("Edit could not be sized. Open the image again from Library.");void showEditor(next.libraryRequestId);}});
+    void fitEditorWindow(next.width,next.height).then(()=>presentDocument(next.id,"sized")).catch(()=>{if(!closeAfterOperation.current&&pendingPresentation.current?.id===next.id){clearPresentation();setError("Edit could not be sized. Open the image again from Library.");void showEditor(next.libraryRequestId).catch(()=>{if(mounted.current)setError("Edit could not be opened. Retry from Library; the image is retained.");});}});
     setEditing(true);
     liveImages.current = [...liveImages.current, next];
     setImages([...liveImages.current]);

@@ -1,4 +1,4 @@
-# FerShot X 1.6.4
+# FerShot X 1.6.5
 
 Capture, annotate and share screenshots or screen recordings from your Mac’s menu bar. Keep editable Local drafts or upload to your own FTP server and copy a ready-to-share link.
 
@@ -98,7 +98,7 @@ When a new version is available, click its **install icon** to download, install
 
 Images and recordings stay on your Mac unless you explicitly upload them or enable immediate uploads. FTP/HTTP passwords are stored locally in a private plaintext file readable by your macOS account; they are not stored in Keychain or included in logs.
 
-For a failure, open **Settings → Advanced → Open Logs Folder**. Error logs have configurable retention. When reporting an issue, include the app version, steps, expected/actual behavior and relevant error log; remove private URLs or image content before sharing.
+For a failure, open **Settings → Advanced → Open Logs Folder**. Error logs have configurable retention and include the operation, processing stage, error category, duration and app build. Only failures are retained; image/text content, passwords and request payloads are excluded. When reporting an issue, include the app version, steps, expected/actual behavior and relevant error log; remove private URLs or image content before sharing.
 
 For FTP preview errors, verify the public URL and HTTP credentials. For capture/scroll failures, check macOS privacy permissions and the scroll-speed setting. If an update fails, retry from Updates and include its displayed error in your report.
 
@@ -115,4 +115,4 @@ No placeholder screenshots are displayed until these files are supplied.
 
 ## Development and release notes
 
-See [development instructions](docs/DEVELOPMENT.md), [1.6.4 release notes](docs/releases/1.6.4.md) and [updater configuration](docs/releases/UPDATES.md). UI conventions are documented in the [interface system](docs/design/INTERFACE.md). Third-party notices are in [docs/third-party](docs/third-party).
+See [development instructions](docs/DEVELOPMENT.md), [1.6.5 release notes](docs/releases/1.6.5.md) and [updater configuration](docs/releases/UPDATES.md). UI conventions are documented in the [interface system](docs/design/INTERFACE.md). Third-party notices are in [docs/third-party](docs/third-party).

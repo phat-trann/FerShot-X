@@ -10,8 +10,8 @@ const MAX_BYTES:u64=1024*1024;
 #[derive(Default)]pub struct DiagnosticStore(Mutex<()>);
 #[derive(Clone, Copy, Serialize, Deserialize)]#[serde(rename_all="snake_case")]pub enum Area{App,Capture,Image,Clipboard,Export,Settings,Ftp}
 #[derive(Clone, Copy, Serialize, Deserialize)]#[serde(rename_all="snake_case")]pub enum Event{Started,Completed,Queued,Failed,Cancelled,Recovered,Unhandled}
-#[derive(Clone, Copy, Serialize, Deserialize)]#[serde(rename_all="snake_case")]pub enum Code{None,Busy,PermissionDenied,Cancelled,InvalidInput,CaptureFailed,ClipboardFailed,SettingsFailed,FtpFailed,FtpCredentials,FtpAuthentication,FtpConnection,FtpTimeout,FtpTls,AutoScrollFailed,ScrollPermissionDenied,ScrollCoordinatesMissing,ScrollTargetUnavailable,ScrollNoMovement,DisplayChanged,NotificationDenied,NotificationFailed,DiagnosticsDropped,NativeCrash,NativePanic,LiveTextFailed,RecordingFailed,Other}
-#[derive(Clone,Copy,Serialize,Deserialize)]#[serde(rename_all="snake_case")]pub enum Stage{RendererIpc,SelectRegion,ResolveRegion,ResolveTarget,PostScroll,CaptureFrame,StitchFrames,EncodeOutput,FinishRecording,InspectRecording,StopStream,StartRecording,RecordingGuide,LiveTextAnalysis,LiveTextLayout,NativePanic,NativeCrash,NativeGestureCrash,NativeMemoryCrash}
+#[derive(Clone, Copy, Serialize, Deserialize)]#[serde(rename_all="snake_case")]pub enum Code{WindowFailed,ForbiddenWindow,Unsupported,WorkerFailed,InvalidShortcut,ShortcutConflict,ShortcutCleanup,None,Busy,PermissionDenied,Cancelled,InvalidInput,CaptureFailed,ClipboardFailed,SettingsFailed,FtpFailed,FtpCredentials,FtpAuthentication,FtpConnection,FtpTimeout,FtpTls,AutoScrollFailed,ScrollPermissionDenied,ScrollCoordinatesMissing,ScrollTargetUnavailable,ScrollNoMovement,DisplayChanged,NotificationDenied,NotificationFailed,DiagnosticsDropped,NativeCrash,NativePanic,LiveTextFailed,RecordingFailed,Other}
+#[derive(Clone,Copy,Serialize,Deserialize)]#[serde(rename_all="snake_case")]pub enum Stage{ImageDecode,StorageRead,StorageWrite,FtpTransfer,FtpPreview,FtpDelete,VideoRender,RecordingDraft,SettingsRead,SettingsWrite,UpdateCheck,UpdateDownload,UpdateInstall,UpdateRestart,CaptureDispatch,NativeDispatch,WindowRestore,WindowGeometry,WindowShow,WindowFocus,RendererIpc,SelectRegion,ResolveRegion,ResolveTarget,PostScroll,CaptureFrame,StitchFrames,EncodeOutput,FinishRecording,InspectRecording,StopStream,StartRecording,RecordingGuide,LiveTextAnalysis,LiveTextLayout,NativePanic,NativeCrash,NativeGestureCrash,NativeMemoryCrash}
 #[derive(Clone, Serialize, Deserialize)]#[serde(rename_all="camelCase",deny_unknown_fields)]pub struct LogInput{pub area:Area,pub event:Event,pub code:Code,#[serde(default)]pub operation:Option<String>,#[serde(default)]pub stage:Option<Stage>,#[serde(default)]pub duration_ms:Option<u64>,#[serde(default)]pub frame_count:Option<u32>}
 fn operation_allowed(value:&str)->bool{static OPERATIONS:std::sync::OnceLock<Vec<String>>=std::sync::OnceLock::new();OPERATIONS.get_or_init(||serde_json::from_str(include_str!("../../src/platform/diagnostic-operations.json")).expect("Bundled diagnostic operations")).iter().any(|operation|operation==value)}
 
@@ -191,10 +191,15 @@ pub fn start_cleanup(app:&tauri::AppHandle){
 }
 
 /// Fixed metadata only; native error payloads and panic strings are never persisted.
-pub fn technical(app:&tauri::AppHandle,operation:&str,stage:Stage,duration:u64){technical_at(app,operation,stage,duration,None)}
+#[track_caller]
+pub fn technical(app:&tauri::AppHandle,operation:&str,stage:Stage,duration:u64){
+ let caller=std::panic::Location::caller();
+ let location=PanicLocation{file:safe_token(caller.file().rsplit(['/','\\']).next()),line:caller.line(),column:caller.column()};
+ technical_at(app,operation,stage,duration,Some(location))
+}
 fn technical_at(app:&tauri::AppHandle,operation:&str,stage:Stage,duration:u64,location:Option<PanicLocation>){
  let store=app.state::<DiagnosticStore>();let Ok(_lock)=store.0.try_lock()else{DROPPED.fetch_add(1,std::sync::atomic::Ordering::Relaxed);return};
- if let Ok(dir)=directory(app){let _=append_details(&dir,LogInput{area:Area::App,event:Event::Failed,code:match operation{"native_panic"=>Code::NativePanic,"start_recording"|"stop_recording"=>Code::RecordingFailed,_=>Code::Other},operation:Some(operation.into()),stage:Some(stage),duration_ms:Some(duration.min(600000)),frame_count:None},now(),None,location);}
+ if let Ok(dir)=directory(app){let _=append_details(&dir,LogInput{area:if operation.starts_with("ftp_"){Area::Ftp}else if operation=="show_editor"||operation=="fit_editor_window"{Area::Image}else{Area::App},event:Event::Failed,code:match operation{op if op.starts_with("ftp_")=>Code::FtpFailed,"show_editor"|"fit_editor_window"=>Code::WindowFailed,"native_panic"=>Code::NativePanic,"start_recording"|"stop_recording"=>Code::RecordingFailed,_=>Code::Other},operation:Some(operation.into()),stage:Some(stage),duration_ms:Some(duration.min(600000)),frame_count:None},now(),None,location);}
 }
 fn safe_token(value:Option<&str>)->String{value.filter(|value|!value.is_empty()&&value.len()<=96&&value.bytes().all(|byte|byte.is_ascii_alphanumeric()||b"._-+".contains(&byte))).unwrap_or("unknown").into()}
 fn crash_origin(header:&serde_json::Value,body:&serde_json::Value,fallback:u64)->CrashOrigin{
@@ -230,4 +235,22 @@ fn crash_stage(value:&serde_json::Value)->Stage{
  use super::*;
  #[test]fn old_crash_keeps_its_original_build_and_timestamp(){let root=tempfile::tempdir().unwrap();let header=serde_json::json!({"incident_id":"old-incident","timestamp":"2026-11-19 10:04:42.00 +0700","app_version":"1.4.2","build_version":"old-build"});let origin=crash_origin(&header,&serde_json::json!({}),1);let stamp=origin.timestamp;let mut event=LogInput{area:Area::App,event:Event::Failed,code:Code::NativeCrash,operation:None,stage:None,duration_ms:None,frame_count:None};event.area=Area::App;event.code=Code::NativeCrash;event.operation=Some("native_crash_report".into());append_details(root.path(),event,stamp+86400000,Some(origin),None).unwrap();let entry=read(root.path()).unwrap().remove(0);assert_eq!(entry.timestamp,stamp);assert_eq!(entry.version,"1.4.2");assert_eq!(entry.build_id,"old-build");assert_eq!(entry.origin.unwrap().incident,"old-incident");}
  #[test]fn safe_panic_location_excludes_payload_and_paths(){assert_eq!(safe_token(Some("../private/password")),"unknown");let location=PanicLocation{file:safe_token(Some("capture.rs")),line:12,column:3};let root=tempfile::tempdir().unwrap();let event=LogInput{area:Area::App,event:Event::Unhandled,code:Code::NativePanic,operation:Some("native_panic".into()),stage:Some(Stage::NativePanic),duration_ms:None,frame_count:None};append_details(root.path(),event,1,None,Some(location)).unwrap();assert!(fs::read_to_string(root.path().join("errors.log")).unwrap().contains("source=capture.rs:12:3"));}
+}
+
+#[cfg(test)] mod coverage_tests {
+ use super::*;
+ #[test] fn every_registered_command_has_a_diagnostic_operation() {
+  let handlers=include_str!("lib.rs").split("tauri::generate_handler![").nth(1).unwrap().split("])").next().unwrap();
+  let mut count=0;
+  for item in handlers.split(',').map(str::trim).filter(|item|!item.is_empty()) {
+   let name=item.rsplit("::").next().unwrap();assert!(operation_allowed(name),"Missing diagnostic operation: {name}");count+=1;
+  }
+  assert!(count>80);
+ }
+ #[test] fn renderer_stage_and_code_contracts_deserialize_natively() {
+  let stages=include_str!("../../src/platform/diagnostic-context.ts").split("export type DiagnosticStage =").nth(1).unwrap().split(';').next().unwrap();
+  for value in stages.split('|').map(str::trim){assert!(serde_json::from_str::<Stage>(value).is_ok(),"Unknown stage {value}");}
+  let codes=include_str!("../../src/platform/diagnostics.ts").split("export type LogCode =").nth(1).unwrap().split(';').next().unwrap();
+  for value in codes.split('|').map(str::trim){assert!(serde_json::from_str::<Code>(value).is_ok(),"Unknown code {value}");}
+ }
 }

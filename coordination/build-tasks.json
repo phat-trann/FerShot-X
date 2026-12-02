@@ -6116,6 +6116,26 @@
       "shared_claim": "root-wiring",
       "owned_paths": "Accepted C195 snapshots; product metadata; release documentation; normal main push",
       "inputs": "User requests push"
+    },
+    {
+      "id": "C197",
+      "agent": "codex",
+      "title": "Investigate installed Edit open errors and tolerate geometry failure",
+      "state": "READY",
+      "work_kind": "integration",
+      "shared_claim": "root-wiring",
+      "owned_paths": "src-tauri/src/lifecycle.rs; src-tauri/src/library_window.rs; src-tauri/src/diagnostics.rs; src/Workspace.tsx; tests/e2e/codex-v1-editor.spec.ts; docs/agents/codex/C197-edit-open.md",
+      "inputs": "User reports Edit fails after capture; inspect installed diagnostics"
+    },
+    {
+      "id": "C198",
+      "agent": "codex",
+      "title": "Detailed application error diagnostics and authorized 1.6.5 publication",
+      "state": "READY",
+      "work_kind": "integration",
+      "shared_claim": "root-wiring",
+      "owned_paths": "src/platform/diagnostic*; src-tauri/src/diagnostics.rs; src-tauri/src/ftp.rs; accepted C197 source; product metadata; release docs; normal main push",
+      "inputs": "User requests concrete logging across source and publication"
     }
   ],
   "allocation": "Codex sole active client; external Antigravity and Copilot inactive; preserve historical authorship.",
@@ -6312,7 +6332,9 @@
       "C193",
       "C194",
       "C195",
-      "C196"
+      "C196",
+      "C197",
+      "C198"
     ],
     "copilot": []
   },

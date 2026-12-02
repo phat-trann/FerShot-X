@@ -192,10 +192,21 @@ pub fn bring_to_front(window:&tauri::WebviewWindow)->tauri::Result<()> {
     #[cfg(target_os="macos")]
     if window.label()=="library" { return library_frame::open(window); }
     // Show only this view. AppHandle::show unhides every retained macOS window.
-    window.unminimize()?;
-    reset_open_geometry(window)?;
-    window.show()?;
-    window.set_focus()
+    window.unminimize().inspect_err(|_|crate::diagnostics::technical(window.app_handle(),"show_editor",crate::diagnostics::Stage::WindowRestore,0))?;
+    let geometry=reset_open_geometry(window).inspect_err(|_|crate::diagnostics::technical(window.app_handle(),"show_editor",crate::diagnostics::Stage::WindowGeometry,0));
+    finish_presentation(geometry,window.label()!="main",
+        ||window.show().inspect_err(|_|crate::diagnostics::technical(window.app_handle(),"show_editor",crate::diagnostics::Stage::WindowShow,0)),
+        ||window.set_focus().inspect_err(|_|crate::diagnostics::technical(window.app_handle(),"show_editor",crate::diagnostics::Stage::WindowFocus,0)))
+}
+
+// Geometry failure is recoverable for the retained Edit, while show/focus failures are not.
+fn finish_presentation<E>(geometry:Result<(),E>,require_geometry:bool,show:impl FnOnce()->Result<(),E>,focus:impl FnOnce()->Result<(),E>)->Result<(),E>{
+    if require_geometry{geometry?;}
+    show()?;focus()
+}
+#[cfg(test)]mod presentation_tests {
+ #[test]fn editor_geometry_failure_still_shows_and_focuses(){let calls=std::cell::RefCell::new(Vec::new());assert!(super::finish_presentation(Err("display"),false,||{calls.borrow_mut().push("show");Ok(())},||{calls.borrow_mut().push("focus");Ok(())}).is_ok());assert_eq!(*calls.borrow(),vec!["show","focus"]);}
+ #[test]fn required_geometry_and_show_failures_stop_later_operations(){assert_eq!(super::finish_presentation(Err("display"),true,||panic!("must not show"),||panic!("must not focus")),Err("display"));assert_eq!(super::finish_presentation(Ok(()),false,||Err("show"),||panic!("must not focus")),Err("show"));assert_eq!(super::finish_presentation(Ok(()),false,||Ok(()),||Err("focus")),Err("focus"));}
 }
 
 pub fn initial_geometry(width:u32,height:u32)->(u32,u32){

@@ -270,9 +270,11 @@ pub async fn ftp_start(id:String,window:tauri::WebviewWindow,app:tauri::AppHandl
     diagnostics::record(&app,LogArea::Ftp,LogEvent::Started,LogCode::None);
     let _=app.emit("fershot-ftp-updated",());
     tauri::async_runtime::spawn_blocking(move || {
+        let transfer_started=std::time::Instant::now();
         let result=root(&app).and_then(|dir|{let image=dir.join(format!("{}.{}",job.item.id,if job.item.remote_path.ends_with(".mp4"){"mp4"}else{"png"}));
             if fs::symlink_metadata(&image).map_err(|_|fail("Retry image is missing."))?.file_type().is_symlink(){return Err(fail("Retry image must not be a symbolic link."))}
             let password=password_for(&app,&job.settings)?; transfer(&job,&image,&password)});
+        if result.is_err(){diagnostics::technical(&app,"ftp_start",diagnostics::Stage::FtpTransfer,transfer_started.elapsed().as_millis()as u64);}
         let failure = result.as_ref().err().map(|e|e.code);
         diagnostics::record(&app,LogArea::Ftp,if result.is_ok(){LogEvent::Completed}else{LogEvent::Failed},match failure{None=>LogCode::None,Some("ftp_credentials")=>LogCode::FtpCredentials,Some("ftp_authentication")=>LogCode::FtpAuthentication,Some("ftp_connection")=>LogCode::FtpConnection,Some("ftp_timeout")=>LogCode::FtpTimeout,Some("ftp_tls")=>LogCode::FtpTls,_=>LogCode::FtpFailed});
         let saved=(|| -> Result<(),NativeError> {
@@ -283,7 +285,7 @@ pub async fn ftp_start(id:String,window:tauri::WebviewWindow,app:tauri::AppHandl
             j.item.status=if result.is_ok(){"success"}else{"failed"}.into();j.item.error=result.err().map(|e|e.message);j.item.updated_at=now();
             persist(&dir,&jobs)?;if jobs.iter().any(|j|j.item.id==job.item.id&&j.item.status=="success"){let _=finalize_success(&dir,&job.item.id);if job.item.remote_path.ends_with(".mp4"){crate::recording::forget_uploaded(&app,&job.item.source_id,job.item.source_revision.as_deref());}}Ok(())
         })();
-        if saved.is_err() { let _=app.emit_to("main","fershot-ftp-error","Transfer ended but its result could not be saved. Do not assume success; check the server and restart to recover the queue."); }
+        if saved.is_err() { diagnostics::technical(&app,"ftp_start",diagnostics::Stage::StorageWrite,transfer_started.elapsed().as_millis()as u64);let _=app.emit_to("main","fershot-ftp-error","Transfer ended but its result could not be saved. Do not assume success; check the server and restart to recover the queue."); }
         let _=app.emit("fershot-ftp-updated",());
     });Ok(())
 }

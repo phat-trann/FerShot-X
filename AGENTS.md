@@ -1,5 +1,13 @@
 # Agent instructions
 
+## C198 application-wide diagnostic context and authorized 1.6.5 publication (2026-12-02)
+
+User requests detailed error logs across source and a new release. Classify registered IPC failures by fixed operation/area/stage/code/duration, preserve distinct failure stages, cover background FTP transfer/result persistence and verify renderer/native schema compatibility. Keep logs error-only, bounded, local and free of payloads, messages, credentials or private paths. Publish C197 plus these changes as synchronized 1.6.5 via normal main push; keep signing/updater configuration and media intact. Finish after push confirmation; installed Edit acceptance remains pending.
+
+## C197 Edit opening failure investigation (2026-12-02)
+
+Installed diagnostics show fit_editor_window/show_editor failures on 1.6.3, not proof of a 1.6.4 regression. Let retained Edit presentation proceed when placement fails; preserve fatal show/focus errors and other window placement contracts. Record bounded native window stages and handle failed sizing fallback without unhandled promises. Use generated/injected tests only; no live capture or publication. Installed root cause remains unconfirmed until stage-specific retest.
+
 ## C196 authorized 1.6.4 publication (2026-12-01)
 
 User requests pushing C195. Publish its accepted first-capture foreground corrections as synchronized 1.6.4 through normal main push. Preserve existing signing/updater workflow, media, credentials and permissions. Verify snapshots and release metadata; no local bundle or live OS actions. Finish after confirmed push without waiting for CI. Installed multi-window acceptance remains separate.

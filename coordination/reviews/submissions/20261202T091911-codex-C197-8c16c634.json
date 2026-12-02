@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "id": "20261202T091911-codex-C197-8c16c634",
+  "created_at": "2026-12-02T09:19:11.575435+07:00",
+  "agent": "codex",
+  "request": "edit-open-failure-20261202",
+  "task": "C197",
+  "completion": "done",
+  "summary": "Investigated installed 1.6.3 Edit failures; tolerate retained Edit geometry errors, handle fallback rejection and log bounded native window stages.",
+  "files": [
+    "AGENTS.md",
+    "coordination/build-tasks.json",
+    "src-tauri/src/lifecycle.rs",
+    "src-tauri/src/library_window.rs",
+    "src-tauri/src/diagnostics.rs",
+    "src/Workspace.tsx",
+    "tests/e2e/codex-v1-editor.spec.ts",
+    "docs/agents/codex/C197-edit-open.md"
+  ],
+  "file_sha256": {
+    "AGENTS.md": "b9f2b3ebb6931b3cc248bad829d583891d1493b86b361ddfeff1d40554fac020",
+    "coordination/build-tasks.json": "840e8c8468c2cc3905558db9d5f1b24c98a8fa0a63adce313dbc3a5adb5609ad",
+    "src-tauri/src/lifecycle.rs": "fc6431b029a2005ceee97285a246f4930d8ddc6a0269f7c7dd4360cf4c50c5c6",
+    "src-tauri/src/library_window.rs": "1e9092927d3f43945bf6683a63b8952ea9e4ff1a2362a3ceecd0d7a493e89e13",
+    "src-tauri/src/diagnostics.rs": "7c134a3833ead40ce8642cd8018acfceda1cb83b0970f76b37ab830bac6111ce",
+    "src/Workspace.tsx": "26fc69c993402a2c8aa8f3361e17e2151d8c5356842b432814537cd32b9a42ef",
+    "tests/e2e/codex-v1-editor.spec.ts": "45d1352703c6bc06c03016563102c036072314cc5563d092f451901ea1a4ee88",
+    "docs/agents/codex/C197-edit-open.md": "ff091159cbb84d9bbd02cddf989e0a290c98475e7cdad19a6caa2255d2c1032f"
+  },
+  "checks": [
+    "Installed enum diagnostics read without changes; public GitHub release metadata confirms 1.6.4 published",
+    "TypeScript passed; native lifecycle/presentation tests 7 passed; injected browser cases 5 passed",
+    "Formatting/lint delegated to Copilot H01; not run"
+  ],
+  "risks": [
+    "Installed cause remains unconfirmed: logs label 1.6.3 and lack precise native stages. Source patch unbundled; no live capture, version bump or publication."
+  ],
+  "review": "pending"
+}

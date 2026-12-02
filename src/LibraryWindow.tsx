@@ -165,13 +165,16 @@ export default function LibraryWindow(){
    })();
   };
   subscribe("fershot-text-captured",drainTextCapture,drainTextCapture);
-  const onVisible=()=>{if(live&&!document.hidden)void refresh();};
+  const onVisible=()=>{if(live&&!document.hidden){void refresh();drainTextCapture();}};
   document.addEventListener("visibilitychange",onVisible);
+  const onFocus=()=>{if(live&&!document.hidden)drainTextCapture();};
+  window.addEventListener("focus",onFocus);
   const timer=setInterval(onVisible,60000);
   return()=>{
    alive.current=false;live=false;
    disposers.forEach(off=>off());
    document.removeEventListener("visibilitychange",onVisible);
+   window.removeEventListener("focus",onFocus);
    clearInterval(timer);
   };
  },[]);

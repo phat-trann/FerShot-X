@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "id": "20261202T114209-codex-C204-a5392418",
+  "created_at": "2026-12-02T11:42:09.372807+07:00",
+  "agent": "codex",
+  "request": "publish-1.6.8-20261202",
+  "task": "C204",
+  "completion": "done",
+  "summary": "Prepared user-authorized 1.6.8 publication of accepted retained-Library Copy Text delivery corrections.",
+  "files": [
+    "AGENTS.md",
+    "README.md",
+    "coordination/build-tasks.json",
+    "package.json",
+    "package-lock.json",
+    "src-tauri/Cargo.toml",
+    "src-tauri/Cargo.lock",
+    "src-tauri/tauri.conf.json",
+    "src-tauri/src/library_window.rs",
+    "src/LibraryWindow.tsx",
+    "tests/e2e/codex-c188.spec.ts",
+    "docs/releases/1.6.8.md",
+    "docs/agents/codex/C203-copy-text-delivery.md",
+    "docs/agents/codex/C204-publication.md"
+  ],
+  "file_sha256": {
+    "AGENTS.md": "0d0cd926145740575116827b26080d7a5516ea02285d311ed3a78a1e5a581459",
+    "README.md": "7f1aed54a729bd3495492659a8eaabf0fa5aaedbc8424ec35a946f1c663b05d1",
+    "coordination/build-tasks.json": "f217bb4d24dc25abde961f0648c3e603b0f88678e49be4baab3c700d133865bd",
+    "package.json": "39e6108c7bf9d39aec165045c60a69f0d302a2e4d861c2ae35f22b4ca1672052",
+    "package-lock.json": "4e165203dbcee3e4d1d3695350f07385b0d2c86f9b7e68bbda4016c287a44d8c",
+    "src-tauri/Cargo.toml": "cb63fb68e5f80fa5c611fa2ac7ee273623e1da3923ff0077e89d96c2d9ec8a0a",
+    "src-tauri/Cargo.lock": "1ac009c1969d2cfa8a3a4f1cde7a625139ec5a67970fa0b4a4707258834dc708",
+    "src-tauri/tauri.conf.json": "e178d8f896ee2fb4d77fcfe05010cd9fc63e31f6b467ca2fc80c276a0f6c2a7d",
+    "src-tauri/src/library_window.rs": "a8f6dffa9a66a71e884744e46acb140d7534cd510fbe686c31fb335bc2965824",
+    "src/LibraryWindow.tsx": "9589e8b93b14c19127f1ce258b574cb52d9c4979c157d38b1a3ef1e7e820ce42",
+    "tests/e2e/codex-c188.spec.ts": "b2053141e286210d1be6f59ce1c2c0b9440e035427f6bc82eeae2671d8645331",
+    "docs/releases/1.6.8.md": "a4646dcf910649dacec2282f240ea8fe7e4d5f7be9d15f73ec2fcb23d9264f7b",
+    "docs/agents/codex/C203-copy-text-delivery.md": "ab7da03d4d82555c1053a628d227120e5a61ace8086938ec8354ebf2ce7b3802",
+    "docs/agents/codex/C204-publication.md": "9b7cc8552ba1b1ad043335b1f6b5b8e17f3c53981c977d54b115f15259d8a60b"
+  },
+  "checks": [
+    "Accepted C203 snapshots verified; implementation unchanged",
+    "Version consistency and release eligibility passed; 67 Python tooling, 8 Node release-gate and 1 injected updater case passed",
+    "Prior C203 evidence: TypeScript, 473 unit, 4 native and 6 injected Copy Text cases passed; initial listener-timeout limitation retained in report",
+    "Formatting/lint delegated to Copilot H01; not run"
+  ],
+  "risks": [
+    "Installed Copy Text liveness needs user retest; existing runtime risks remain open. No live capture/OCR or local bundle.",
+    "Normal main commit/push authorized; report confirmation separately without waiting for CI. Signing/updater workflow and capabilities unchanged."
+  ],
+  "review": "pending"
+}

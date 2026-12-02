@@ -6,14 +6,17 @@ pub const LABEL:&str="library";
 #[derive(Default)]pub struct EditorInbox(pub Mutex<VecDeque<LibraryImage>>);
 #[derive(Default)]pub struct TextCaptureInbox(pub Mutex<Option<String>>);
 
+fn reveal_text_capture<E>(show:impl FnOnce()->Result<(),E>,notify:impl FnOnce())->Result<(),E>{show()?;notify();Ok(())}
+
 #[tauri::command]
 pub async fn preview_captured_text(id:String,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<(),NativeError>{
  crate::imaging::validate_window_label(window.label())?;
  tauri::async_runtime::spawn_blocking(move||{
   crate::local_cache::library_snapshot(&app,&id)?;
   *app.state::<TextCaptureInbox>().0.lock().map_err(|_|NativeError::new("busy","Library is busy."))?=Some(id);
-  let _=app.emit_to(LABEL,"fershot-text-captured",());
-  show(&app,LABEL)
+  // Wake the retained WebKit window before delivering its selection/analysis request.
+  // Leave the inbox intact if showing fails so a later Library open can recover it.
+  reveal_text_capture(||show(&app,LABEL),||{let _=app.emit_to(LABEL,"fershot-text-captured",());})
  }).await.map_err(|_|NativeError::new("worker_failed","Opening Library stopped."))?
 }
 #[tauri::command]
@@ -95,4 +98,10 @@ pub async fn copy_library_images(images:Vec<String>,window:tauri::WebviewWindow,
   #[cfg(not(target_os="macos"))]
   {let _=(images,app);Err(NativeError::new("unsupported","Image file-list copy currently requires macOS."))}
  }).await.map_err(|_|NativeError::new("worker_failed","Copying images stopped unexpectedly."))?
+}
+
+#[cfg(test)]mod text_capture_delivery_tests{
+ use super::*;
+ #[test]fn show_precedes_notification(){let steps=std::cell::RefCell::new(Vec::new());reveal_text_capture(||{steps.borrow_mut().push("show");Ok::<_,()>(())},||steps.borrow_mut().push("notify")).unwrap();assert_eq!(*steps.borrow(),vec!["show","notify"]);}
+ #[test]fn failed_show_does_not_signal_an_unrevealed_window(){let notified=std::cell::Cell::new(false);assert!(reveal_text_capture(||Err::<(),_>(()),||notified.set(true)).is_err());assert!(!notified.get());}
 }

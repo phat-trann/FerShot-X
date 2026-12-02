@@ -6176,6 +6176,26 @@
       "shared_claim": "root-wiring",
       "owned_paths": "Accepted C200/C201 snapshots; product metadata; release docs; normal main push",
       "inputs": "User explicitly requests push"
+    },
+    {
+      "id": "C203",
+      "agent": "codex",
+      "title": "Reliable retained-Library Copy Text delivery",
+      "state": "READY",
+      "work_kind": "integration",
+      "shared_claim": "root-wiring",
+      "owned_paths": "src-tauri/src/library_window.rs; src/LibraryWindow.tsx; tests/e2e/codex-c188.spec.ts; docs/agents/codex/C203-copy-text-delivery.md",
+      "inputs": "User reports Copy Text waits for another shortcut in installed 1.6.6"
+    },
+    {
+      "id": "C204",
+      "agent": "codex",
+      "title": "Publish Copy Text Library delivery fix as 1.6.8",
+      "state": "READY",
+      "work_kind": "integration",
+      "shared_claim": "root-wiring",
+      "owned_paths": "Accepted C203 source; product metadata; release docs; normal main push",
+      "inputs": "User explicitly requests push"
     }
   ],
   "allocation": "Codex sole active client; external Antigravity and Copilot inactive; preserve historical authorship.",
@@ -6378,7 +6398,9 @@
       "C199",
       "C200",
       "C201",
-      "C202"
+      "C202",
+      "C203",
+      "C204"
     ],
     "copilot": []
   },

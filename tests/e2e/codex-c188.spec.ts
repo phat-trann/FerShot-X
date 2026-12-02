@@ -60,3 +60,20 @@ test("Copy Text can be assigned in Hotkeys",async({page})=>{
  await expect.poll(()=>calls(page,"configure_shortcuts")).toHaveLength(1);
  expect((await calls(page,"configure_shortcuts"))[0].args.bindings["ocr-capture"]).toBe("Super+Shift+KeyT");
 });
+
+for(const event of ["focus","visibilitychange"])test(`retained Library drains pending Copy Text on ${event} without another capture`,async({page})=>{
+ await setup(page);await page.goto("/?library");
+ await expect.poll(async()=>(await calls(page,"plugin:event|listen")).some((r:any)=>r.args.event==="fershot-text-captured")).toBe(true);
+ await expect(page.getByRole("button",{name:"Live Text",exact:true})).toBeVisible();
+ await expect(page.getByRole("option",{name:/frozen.png/})).toBeVisible();
+ const ftpReads=(await calls(page,"ftp_list")).length;
+ await page.evaluate(event=>{const w=window as any;w.__OWNER__.__TEXT_CAPTURE__="local-2";Object.defineProperty(document,"hidden",{configurable:true,get:()=>false});if(event==="focus")window.dispatchEvent(new Event("focus"));else document.dispatchEvent(new Event("visibilitychange"));},event);
+ await expect(page.getByRole("tab",{name:/Local/})).toHaveAttribute("data-state","active");
+ await expect(page.getByRole("option",{name:/Notes.png/})).toHaveAttribute("aria-selected","true");
+ await expect(page.getByRole("button",{name:"Live Text",exact:true})).toHaveAttribute("aria-pressed","true");
+ await expect.poll(()=>calls(page,"live_text_open")).toHaveLength(1);
+ expect(await calls(page,"capture_image")).toHaveLength(0);
+ if(event==="focus")expect(await calls(page,"ftp_list")).toHaveLength(ftpReads);
+ await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+ await expect.poll(()=>calls(page,"live_text_open")).toHaveLength(1);
+});

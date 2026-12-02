@@ -1,5 +1,13 @@
 # Agent instructions
 
+## C204 authorized 1.6.8 publication (2026-12-02)
+
+User requests pushing C203. Publish accepted retained-Library Copy Text delivery corrections as synchronized 1.6.8 via normal main commit/push. Verify snapshots and version/release checks. Preserve signing/updater configuration, historical releases, media, credentials and permissions. No local bundle or live capture/OCR. Finish after confirmed push without waiting for CI; installed liveness remains manual acceptance.
+
+## C203 retained Library Copy Text delivery (2026-12-02)
+
+User reports Copy Text waits for another shortcut in installed 1.6.6. Reveal Library before notifying it about a captured image, retaining the inbox on failed presentation. Drain pending text captures on visible/focus transitions as well as listener registration and capture events, with existing single-flight guard and cleanup. Preserve Local/Live Text selection, cancellation and recording exclusion. Use injected tests; keep 1.6.7 and defer publication. Installed liveness remains manual acceptance.
+
 ## C202 authorized 1.6.7 publication (2026-12-02)
 
 User requests pushing C200 and C201. Publish accepted Retina pointer-display correction, nonfatal startup geometry and truthful Edit fallback messages as synchronized 1.6.7 via normal main commit/push. Verify snapshots and release checks. Preserve signing/updater workflow, historical releases, permissions, credentials and media. No local bundle or live OS actions. Finish at confirmed push without waiting for CI; installed acceptance remains pending.

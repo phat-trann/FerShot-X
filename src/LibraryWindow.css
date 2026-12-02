@@ -77,3 +77,8 @@
 
 .library-image-preview[data-live-text=true]>img{visibility:hidden}
 .library-image-preview[data-live-text=true]{cursor:text}
+
+/* Design review: selected rows use a tinted accent like macOS source lists. */
+.library-window .library-row[aria-current=true] { background: rgba(37,126,254,.2); border-color: rgba(37,126,254,.45); }
+.library-window .library-row[aria-current=true]:hover { background: rgba(37,126,254,.26); }
+.library-window .library-row[aria-current=true] .library-row-info > :is(span,time) { color: var(--text-secondary); }

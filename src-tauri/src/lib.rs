@@ -13,7 +13,6 @@ mod application_preferences;
 mod application_services;
 mod export_destination;
 mod clipboard_import;
-mod scrolling;
 mod automatic_capture;
 mod scroll_preferences;
 mod effects;
@@ -22,7 +21,6 @@ mod reopen_policy;
 mod lifecycle;
 mod library_window;
 mod shortcuts;
-mod dragging;
 mod desktop_menu;
 mod menu_bar;
 mod capture_upload;
@@ -51,7 +49,6 @@ pub fn run() {
         .manage(menu_bar::MenuBarState::default())
         .manage(shortcuts::ShortcutStore::default())
         .manage(document_open::DocumentOpenStore::default())
-        .manage(dragging::DragStore::default())
         .on_window_event(lifecycle::on_window_event)
         .setup(|_app| {
             if updates::install_notifications(_app.handle()).is_err(){diagnostics::record(_app.handle(),diagnostics::Area::App,diagnostics::Event::Failed,diagnostics::Code::Other);}
@@ -78,8 +75,6 @@ pub fn run() {
             commands::app_info,
             updates::updater_configuration,
             updates::read_update_state,
-            updates::read_update_notification_status,
-            updates::test_update_notification,
             updates::request_update,
             updates::publish_update_state,
             updates::claim_update_check,
@@ -90,7 +85,6 @@ pub fn run() {
             scroll_preferences::read_scroll_preferences,
             scroll_preferences::save_scroll_preferences,
             library_window::fit_editor_window,
-            library_window::show_library,
             library_window::preview_captured_text,
             library_window::take_text_capture,
             library_window::show_editor,
@@ -105,10 +99,7 @@ pub fn run() {
             diagnostics::read_log_preferences,
             diagnostics::save_log_preferences,
             diagnostics::open_logs_folder,
-            diagnostics::read_diagnostics,
             diagnostics::record_diagnostic,
-            diagnostics::clear_diagnostics,
-            diagnostics::export_diagnostics,
             ftp::ftp_read_settings,
             ftp::ftp_open_in_browser,
             ftp::ftp_read_preview_auth,
@@ -120,22 +111,17 @@ pub fn run() {
             ftp::ftp_remove,
             ftp::ftp_delete_remote,
             local_cache::local_cache_list,
-            local_cache::local_cache_store,
             local_cache::local_cache_save_draft,
-            local_cache::local_cache_read,
             local_cache::local_cache_remove,
             imaging::capture_image,
             imaging::capture_repeat_area,
             area_capture::repeat_area_available,
             imaging::capture_active_window,
-            imaging::capture_region,
             imaging::process_image,
             imaging::save_image,
             imaging::copy_image,
             preferences::load_preferences,
             preferences_window::open_preferences_window,
-            preferences_window::close_preferences_window,
-            preferences::save_preferences,
             preferences::load_application_preferences,
             preferences::save_application_preferences,
             application_services::read_login_state,
@@ -145,26 +131,18 @@ pub fn run() {
             export_destination::choose_export_directory,
             export_destination::update_export_destination,
             preferences::load_saved_shortcuts,
-            preferences::save_shortcut_preferences,
             clipboard_import::import_clipboard,
             imaging::copy_text,
-            scrolling::capture_display,
-            scrolling::stitch_images,
             effects::apply_image_effect,
             lifecycle::hide_workspace,
-            lifecycle::quit_application,
             lifecycle::set_workspace_on_top,
             menu_bar::set_menu_bar_icon,
             shortcuts::get_shortcuts,
             shortcuts::configure_shortcuts,
-            shortcuts::apply_shortcuts,
             document_open::pending_documents,
             document_open::open_image_dialog,
             document_open::read_open_document,
-            document_open::acknowledge_document,
-            dragging::prepare_drag_image,
-            dragging::discard_prepared_drag,
-            dragging::start_prepared_drag
+            document_open::acknowledge_document
         ])
 ;
     #[cfg(feature = "native-acceptance")]

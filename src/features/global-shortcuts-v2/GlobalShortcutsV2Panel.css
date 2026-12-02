@@ -24,3 +24,9 @@
 .fershot-shortcuts-v2-panel__error { margin: var(--space-2) 0 0; color: var(--danger); font-size: var(--font-size-caption); }
 @keyframes shortcut-saving { to { transform: rotate(360deg); } }
 @media(prefers-reduced-motion:reduce) { .shortcut-recorder__spinner { animation: none; } }
+
+/* Grouped sections; unassigned rows show a quiet dash until hovered/focused. */
+.fershot-shortcuts-v2-panel { display: flex; flex-direction: column; gap: var(--settings-section-gap,12px); }
+.preferences-window .shortcut-recorder[data-bound=false]:not([data-recording]):not([aria-busy=true]):not(:hover):not(:focus-within) .shortcut-recorder__text { font-size: 0; }
+.preferences-window .shortcut-recorder[data-bound=false]:not([data-recording]):not([aria-busy=true]):not(:hover):not(:focus-within) .shortcut-recorder__text::after { content: "—"; font-size: 13px; color: var(--text-tertiary); }
+.preferences-window .shortcut-recorder[data-bound=false]:not([data-recording]):not([aria-busy=true]):not(:hover):not(:focus-within) > button.shortcut-recorder__record { border-style: dashed; border-color: var(--border); background: transparent; }

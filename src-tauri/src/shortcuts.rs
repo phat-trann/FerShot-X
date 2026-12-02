@@ -115,7 +115,7 @@ fn transition(old: &[Shortcut], next: &[Shortcut], registry: &mut impl Registry)
 
 struct Config { bindings: Bindings, parsed: Vec<(String, Shortcut)>, known: Vec<Shortcut>, faulted: bool }
 #[derive(Default)]
-pub struct ShortcutStore { config: Mutex<Option<Config>>, gate: Mutex<()>, pressed: Mutex<BTreeSet<u32>>, restoration_failed:AtomicBool,last_dispatch:Mutex<Option<(String,std::time::Instant)>> }
+pub struct ShortcutStore { config: Mutex<Option<Config>>, gate: Mutex<()>, pressed: Mutex<BTreeMap<u32,std::time::Instant>>, restoration_failed:AtomicBool,last_dispatch:Mutex<Option<(String,std::time::Instant)>> }
 #[derive(Serialize)]
 #[serde(rename_all="camelCase")]
 pub struct ShortcutStatus { bindings: Bindings, faulted: bool, restoration_failed:bool }
@@ -125,10 +125,6 @@ fn status(store: &ShortcutStore) -> Result<ShortcutStatus, NativeError> {
 }
 
 pub fn menu_bindings(app:&tauri::AppHandle)->BTreeMap<String,Option<String>>{let store=app.state::<ShortcutStore>();store.config.lock().ok().and_then(|state|state.as_ref().filter(|state|!state.faulted).map(|state|state.bindings.clone())).unwrap_or_else(empty)}
-fn apply(app: &tauri::AppHandle, store: &ShortcutStore, bindings: Bindings) -> Result<ShortcutStatus, NativeError> {
-    let _gate=store.gate.lock().map_err(|_|NativeError::new("shortcut_failed","Shortcut update unavailable."))?;
-    apply_registered(store,bindings,&mut NativeRegistry(app))
-}
 fn apply_registered(store:&ShortcutStore,bindings:Bindings,registry:&mut impl Registry)->Result<ShortcutStatus,NativeError>{
     let parsed=parse(&bindings)?;
     let (old, faulted) = {
@@ -155,6 +151,11 @@ fn apply_registered(store:&ShortcutStore,bindings:Bindings,registry:&mut impl Re
     status(store)
 }
 
+/// Carbon hotkeys do not always deliver Released (e.g. modifiers lifted first, or a capture overlay
+/// holding the keyboard). A stale "held" entry must not swallow the next deliberate press, so an
+/// entry only suppresses presses arriving within REPEAT_WINDOW of the previous one (auto-repeat).
+const REPEAT_WINDOW:std::time::Duration=std::time::Duration::from_millis(600);
+fn accept_press(pressed:&mut BTreeMap<u32,std::time::Instant>,id:u32,now:std::time::Instant)->bool{let repeat=pressed.get(&id).is_some_and(|last|now.saturating_duration_since(*last)<REPEAT_WINDOW);pressed.insert(id,now);!repeat}
 fn dispatch_once(last:&mut Option<(String,std::time::Instant)>,action:&str,now:std::time::Instant)->bool{if last.as_ref().is_some_and(|(old,time)|old==action&&now.saturating_duration_since(*time)<std::time::Duration::from_millis(250)){return false}*last=Some((action.into(),now));true}
 pub fn dispatch_action(app:&tauri::AppHandle,action:&str,from_menu:bool){let store=app.state::<ShortcutStore>();if let Ok(mut last)=store.last_dispatch.lock(){if !dispatch_once(&mut last,action,std::time::Instant::now()){return;}}if action=="record-stop"{if crate::recording::active(app){crate::recording::stop_from_menu(app);}return;}if crate::recording::capture_action(action)&&crate::recording::active(app){return;}if action=="show-workspace"{let _=crate::library_window::show(app,"library");}else{let _=app.emit_to("main",if from_menu{"fershot-menu-action"}else{"fershot-global-action"},action);}}
 pub fn on_shortcut(app: &tauri::AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
@@ -162,7 +163,7 @@ pub fn on_shortcut(app: &tauri::AppHandle, shortcut: &Shortcut, event: ShortcutE
     {
         let Ok(mut pressed) = store.pressed.lock() else { return; };
         if event.state() == ShortcutState::Released { pressed.remove(&shortcut.id()); return; }
-        if !pressed.insert(shortcut.id()) { return; }
+        if !accept_press(&mut pressed, shortcut.id(), std::time::Instant::now()) { return; }
     }
     let action = store.config.lock().ok().and_then(|config| config.as_ref().filter(|state| !state.faulted)
         .and_then(|state| state.parsed.iter().find(|(_, key)| key == shortcut).map(|(action, _)| action.clone())));
@@ -170,18 +171,10 @@ pub fn on_shortcut(app: &tauri::AppHandle, shortcut: &Shortcut, event: ShortcutE
     if let Some(action) = action { dispatch_action(app,&action,false); }
 }
 
-pub fn clear_on_close(app: &tauri::AppHandle) -> Result<(), NativeError> { apply(app, &app.state::<ShortcutStore>(), empty()).map(|_| ()) }
-
 #[tauri::command]
 pub fn get_shortcuts(window: tauri::WebviewWindow, store: tauri::State<'_, ShortcutStore>) -> Result<ShortcutStatus, NativeError> {
     crate::preferences_window::validate_label(window.label())?; status(&store)
 }
-#[tauri::command]
-pub async fn apply_shortcuts(bindings: Bindings, window: tauri::WebviewWindow, app: tauri::AppHandle,
-    store: tauri::State<'_, ShortcutStore>, jobs: tauri::State<'_, NativeJobs>) -> Result<ShortcutStatus, NativeError> {
-    crate::preferences_window::validate_label(window.label())?; let _guard = jobs.acquire()?; let result=apply(&app, &store, bindings);crate::menu_bar::update_shortcuts(&app);result
-}
-
 fn configure_at(path:&std::path::Path,store:&ShortcutStore,bindings:Bindings,registry:&mut impl Registry)->Result<ShortcutStatus,NativeError>{
  let _gate=store.gate.lock().map_err(|_|NativeError::new("shortcut_failed","Shortcut update unavailable."))?;
  configure_registered_at(path,store,bindings,registry)
@@ -274,7 +267,15 @@ mod tests {
         restore_at(dir.path(), &store, &mut registry).unwrap();
         assert!(!status(&store).unwrap().restoration_failed); assert_eq!(registry.keys.len(), 2);
     }
-    #[test]fn native_and_global_accelerators_dispatch_once_per_key_action(){let now=std::time::Instant::now();let mut last=None;assert!(dispatch_once(&mut last,"ocr-capture",now));assert!(!dispatch_once(&mut last,"ocr-capture",now+std::time::Duration::from_millis(30)));assert!(dispatch_once(&mut last,"ocr-capture",now+std::time::Duration::from_millis(300)));assert!(dispatch_once(&mut last,"capture-fullscreen",now+std::time::Duration::from_millis(310)));}
+    #[test]fn lost_release_does_not_swallow_the_next_press(){let start=std::time::Instant::now();let mut held=BTreeMap::new();
+assert!(accept_press(&mut held,7,start));
+// Auto-repeat while held is suppressed.
+assert!(!accept_press(&mut held,7,start+std::time::Duration::from_millis(80)));assert!(!accept_press(&mut held,7,start+std::time::Duration::from_millis(160)));
+// Released never arrived; a later deliberate press still dispatches.
+assert!(accept_press(&mut held,7,start+std::time::Duration::from_millis(1200)));
+// Other shortcuts are independent, and a delivered release clears the entry.
+assert!(accept_press(&mut held,8,start+std::time::Duration::from_millis(1210)));held.remove(&7);assert!(accept_press(&mut held,7,start+std::time::Duration::from_millis(1220)));}
+#[test]fn native_and_global_accelerators_dispatch_once_per_key_action(){let now=std::time::Instant::now();let mut last=None;assert!(dispatch_once(&mut last,"ocr-capture",now));assert!(!dispatch_once(&mut last,"ocr-capture",now+std::time::Duration::from_millis(30)));assert!(dispatch_once(&mut last,"ocr-capture",now+std::time::Duration::from_millis(300)));assert!(dispatch_once(&mut last,"capture-fullscreen",now+std::time::Duration::from_millis(310)));}
     #[test]fn recording_bindings_restore_and_preserve_legacy_saved_maps(){let dir=tempfile::tempdir().unwrap();let mut map=empty();map.insert("record-screen".into(),Some("Super+Shift+KeyR".into()));map.insert("record-area".into(),Some("Super+Alt+KeyR".into()));map.insert("record-stop".into(),Some("Super+Shift+KeyX".into()));let mut registry=Fake::default();let state=ShortcutStore::default();configure_at(dir.path(),&state,map.clone(),&mut registry).unwrap();let restored=ShortcutStore::default();restore_at(dir.path(),&restored,&mut Fake::default()).unwrap();assert_eq!(status(&restored).unwrap().bindings,map);let mut ten=map.clone();ten.remove("record-stop");crate::application_preferences::write_document(dir.path(),crate::application_preferences::Document::Shortcuts,&serde_json::to_vec(&SavedBindings{version:2,bindings:ten}).unwrap()).unwrap();let ten=load_saved_at(dir.path()).unwrap();assert_eq!(ten.bindings["record-stop"],None);assert_eq!(ten.bindings["record-area"],map["record-area"]);let mut legacy=empty();legacy.remove("record-screen");legacy.remove("record-area");legacy.remove("record-stop");crate::application_preferences::write_document(dir.path(),crate::application_preferences::Document::Shortcuts,&serde_json::to_vec(&SavedBindings{version:2,bindings:legacy}).unwrap()).unwrap();let upgraded=load_saved_at(dir.path()).unwrap();assert_eq!(upgraded.bindings.len(),11);assert_eq!(upgraded.bindings["record-stop"],None);assert_eq!(upgraded.bindings["record-screen"],None);}
     #[test]fn installs_persists_restores_and_removes_as_one_configuration(){
         let dir=tempfile::tempdir().unwrap();let mut bindings=empty();bindings.insert("capture-area".into(),Some("Super+Shift+KeyA".into()));let store=ShortcutStore::default();let mut registry=Fake::default();

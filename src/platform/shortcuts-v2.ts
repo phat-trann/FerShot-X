@@ -1,6 +1,6 @@
 import {invoke} from "./ipc";
 import { GLOBAL_ACTIONS_V2, emptyGlobalBindingsV2, parseGlobalShortcutsV2Json, serializeGlobalShortcutsV2Json, toNativeGlobalBindingsV2, type GlobalBindingsV2 } from "../features/global-shortcuts-v2";
-import { applyNativeShortcuts, readNativeShortcuts, readSavedNativeShortcuts, saveNativeShortcuts } from "./native";
+import { readNativeShortcuts, readSavedNativeShortcuts } from "./native";
 
 export type HotkeyDraft = GlobalBindingsV2;
 export const HOTKEY_ACTIONS = GLOBAL_ACTIONS_V2;
@@ -34,10 +34,5 @@ export function shortcutStatus(value: unknown): { draft: HotkeyDraft; faulted: b
 }
 export async function readShortcuts() { return shortcutStatus(await readNativeShortcuts()); }
 export async function readSavedShortcuts() { return shortcutStatus(await readSavedNativeShortcuts()); }
-export async function saveShortcuts(draft: HotkeyDraft) {
-  serializeGlobalShortcutsV2Json(draft);
-  return shortcutStatus(await saveNativeShortcuts(toNativeGlobalBindingsV2(draft)));
-}
-export async function applyShortcuts(draft: HotkeyDraft) { return shortcutStatus(await applyNativeShortcuts(toNativeGlobalBindingsV2(draft))); }
 
 export async function configureShortcuts(draft:HotkeyDraft){serializeGlobalShortcutsV2Json(draft);try{return shortcutStatus(await invoke("configure_shortcuts",{bindings:toNativeGlobalBindingsV2(draft)}));}catch(error){const code=(error as {code?:string})?.code;throw new Error(code==="shortcut_conflict"?"A shortcut is already in use. Choose another key combination.":code==="shortcut_cleanup"?"Reset shortcuts to recover the shortcut service.":"Shortcut could not be saved. Previous assignments were preserved where possible.");}}

@@ -2,7 +2,6 @@ import { RefreshCw, Settings2 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import type { JSX } from "react";
 
-import "./FtpFailurePanel.css";
 
 export interface FtpFailurePanelProps {
   readonly code: string | null;

@@ -26,13 +26,6 @@ async function call<T>(command: string): Promise<T> {
   if (!isTauri()) throw new Error("Diagnostic logs are available in the desktop app.");
   try { return await invoke<T>(command); } catch { throw new Error("Local logs are unavailable. Retry or clear the log history."); }
 }
-export const readDiagnostics = () => call<DiagnosticReport>("read_diagnostics");
-export const clearDiagnostics = () => call<void>("clear_diagnostics");
-export const exportDiagnostics = () => call<boolean>("export_diagnostics");
-export async function listenDiagnostics(handler: () => void): Promise<() => void> {
-  if (!isTauri()) return () => {};
-  const { listen } = await import("@tauri-apps/api/event"); return listen("fershot-diagnostics-updated", handler);
-}
 
 export interface LogPreferences { retentionDays: number }
 export const readLogPreferences = () => call<LogPreferences>("read_log_preferences");

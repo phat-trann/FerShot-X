@@ -21,7 +21,7 @@ body { font-family: var(--font-ui); font-size: var(--font-size-ui); line-height:
 .library-window .library-row { border-radius: var(--radius-lg); }
 .library-window :is(.library-thumbnail,.library-preview>img) { border-radius: var(--radius-md); }
 .library-window .library-tabs { border-radius: var(--radius-lg); }
-:is(.editor-size-popover,.editor-add-menu,.editor-overflow-menu,.preference-popover,.transform-popover) { border-radius: var(--radius-lg); }
+:is(.editor-size-popover,.editor-add-menu,.editor-overflow-menu,.preference-popover) { border-radius: var(--radius-lg); }
 .workspace .editor-tool-slot :is(button,[data-slot="toggle"]) { border-radius: var(--control-radius) !important; }
 .workspace .editor-overflow-row button { border-radius: var(--control-radius) !important; }
 .workspace .editor-tool-overflow > summary { border-radius: var(--control-radius); }

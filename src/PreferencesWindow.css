@@ -80,7 +80,7 @@ body.preferences-page { overflow: hidden; }
 .preferences-window .settings-inline-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 24px; width: 24px; min-width: 24px; height: 24px; min-height: 24px; margin: 0; padding: 4px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); cursor: pointer; }
 .preferences-window .settings-inline-icon:hover:not(:disabled) { color: var(--text); filter: brightness(1.15); }
 .preferences-content > .preferences-error { max-width: 420px; margin: 0 auto var(--space-3); }
-.preferences-window :is(.preference-help,.preference-info p) { margin: 0; color: var(--muted); font-size: var(--font-size-caption); line-height: var(--line-height-ui); }
+.preferences-window :is(.preference-help) { margin: 0; color: var(--muted); font-size: var(--font-size-caption); line-height: var(--line-height-ui); }
 .preferences-window .preference-controls > .preference-popover { position: static; width: auto; max-width: none; margin-top: var(--space-2); padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; display: flex; flex-direction: column; gap: var(--settings-row-gap); }
 .preferences-window .preference-popover .fershot-export-destination-panel { background: transparent; color: var(--text); padding: 0; }
 .preferences-window .fershot-export-destination-panel__label { color: var(--text); text-align: right; font-size: var(--font-size-label); font-weight: var(--font-weight-control); }
@@ -112,3 +112,8 @@ body.preferences-page { overflow: hidden; }
   .preferences-window .preferences-tabs [role=tab] { padding: var(--space-1); }
 }
 @media(prefers-reduced-motion:reduce) { .preferences-window * { transition-duration: 0s !important; animation-duration: 0s !important; } }
+
+/* Design review: inactive dependent rows and compact numeric fields. */
+.preferences-window .preference-row[data-inactive] > span,.preferences-window .preference-row[data-inactive] output { color: var(--text-tertiary); }
+.preferences-window .preference-row[data-inactive] .preference-range { opacity: .45; }
+.preferences-window [data-slot="input"].preference-port { width: 96px; max-width: 96px; justify-self: start; }

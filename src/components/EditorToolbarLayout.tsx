@@ -17,12 +17,12 @@ export function EditorToolStrip({children}:{children:ReactNode}){
  const overflow=context.orders.length>context.capacity;
  return <div className="editor-tool-strip"><div ref={visible} className="editor-visible-tools">{children}</div><div className="editor-overflow-slot"><details className="editor-tool-overflow" hidden={!overflow}><ToolHint asChild label="More Tools"><summary aria-label="More tools"><Ellipsis size={16}/></summary></ToolHint><div ref={context.setHost} className="editor-overflow-menu" aria-label="Additional image tools"/></details></div></div>;
 }
-export function EditorTool({order,label,shortcut,children,hint=true}:{order:number;label:string;shortcut?:string;children:ReactElement;hint?:boolean}){
+export function EditorTool({order,label,shortcut,children,hint=true,groupStart=false}:{order:number;label:string;shortcut?:string;children:ReactElement;hint?:boolean;groupStart?:boolean}){
  const context=useContext(Context);const register=context?.register;
  useLayoutEffect(()=>register?.(order),[register,order]);
  if(!context)return children;
  const index=context.orders.indexOf(order),overflow=index>=context.capacity&&index>=0&&context.host;
  const child=children as ReactElement<{title?:string;className?:string;children?:ReactNode;onClick?:(event:MouseEvent)=>void}>;
  if(overflow)return createPortal(<div className="editor-overflow-row" style={{order}}>{cloneElement(child,{title:undefined,className:`${child.props.className??""} editor-overflow-tool`,onClick:(event:MouseEvent)=>{child.props.onClick?.(event);const details=context.host?.closest("details");if(details)details.open=false;},children:<>{child.props.children}<span>{label}</span>{shortcut&&<kbd>{shortcut}</kbd>}</>})}</div>,context.host!);
- return <span className={`editor-tool-slot${order<10?" editor-output-tool":""}${order===10?" editor-drawing-start":""}${index===Math.min(context.capacity,context.orders.length)-1?" editor-tool-last":""}`} style={{order}}>{hint?<ToolHint label={label} shortcut={shortcut}>{children}</ToolHint>:children}</span>;
+ return <span className={`editor-tool-slot${order<10?" editor-output-tool":""}${order===10?" editor-drawing-start":""}${groupStart?" editor-group-start":""}${index===Math.min(context.capacity,context.orders.length)-1?" editor-tool-last":""}`} style={{order}}>{hint?<ToolHint label={label} shortcut={shortcut}>{children}</ToolHint>:children}</span>;
 }

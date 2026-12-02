@@ -1,4 +1,10 @@
-import type { ShortcutBinding } from "../hotkey-panel/HotkeyPanel";
+export interface ShortcutBinding {
+  readonly key: string;
+  readonly metaKey: boolean;
+  readonly shiftKey: boolean;
+  readonly altKey: boolean;
+  readonly ctrlKey: boolean;
+}
 
 export type GlobalActionIdV2 =
   | "capture-fullscreen"

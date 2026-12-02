@@ -37,7 +37,7 @@ export function WorkspaceShortcuts({blocked}:{blocked:boolean}) {
     }
   }
   return <section aria-label="Global capture shortcuts">
-    <fieldset aria-label="Global shortcuts" disabled={blocked||busy||!loaded||faulted}><h3 className="preference-section-title">Hotkeys</h3>
+    <fieldset aria-label="Global shortcuts" disabled={blocked||busy||!loaded||faulted}>
       <GlobalShortcutsV2Panel value={draft} disabled={blocked||busy||!loaded||faulted} savingAction={savingAction} onChange={(next,action)=>void save(next,action)}/>
     </fieldset>
     {faulted&&<Button icon={RotateCcw} variant="warning" disabled={blocked||busy||!loaded} onClick={()=>void save(emptyHotkeys(),null)}>Reset Shortcuts</Button>}

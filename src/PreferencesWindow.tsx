@@ -101,7 +101,7 @@ export default function PreferencesWindow() {
           <div className="preference-row"><span>Save format</span><div role="radiogroup" aria-label="Preferred export format" className="preference-segment">
             {(["png", "jpeg"] as const).map(format => <label key={format}><Radio name="save-format" checked={value.baseSettings.saveFormat === format} onChange={() => setBase("saveFormat", format)} />{format.toUpperCase()}</label>)}
           </div></div>
-          <label className="preference-row"><span>JPEG quality</span><div className="preference-range"><Slider aria-label="Preferred JPEG quality"  min="1" max="100" value={value.baseSettings.jpegQuality} onValueChange={sliderValue => setBase("jpegQuality", Number(sliderValue))}/><output>{value.baseSettings.jpegQuality}%</output></div></label>
+          <label className="preference-row" data-inactive={value.baseSettings.saveFormat !== "jpeg" || undefined}><span>JPEG quality</span><div className="preference-range"><Slider aria-label="Preferred JPEG quality" disabled={value.baseSettings.saveFormat !== "jpeg"} min="1" max="100" value={value.baseSettings.jpegQuality} onValueChange={sliderValue => setBase("jpegQuality", Number(sliderValue))}/><output>{value.baseSettings.jpegQuality}%</output></div></label>
           <CheckboxField checked={value.baseSettings.downscaleRetina} onCheckedChange={enabled => setBase("downscaleRetina", enabled)} aria-label="Downscale Retina captures to 1× when copying or saving" label="Downscale Retina to 1×"/>
           
         </fieldset>

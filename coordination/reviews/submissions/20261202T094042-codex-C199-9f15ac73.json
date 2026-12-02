@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "id": "20261202T094042-codex-C199-9f15ac73",
+  "created_at": "2026-12-02T09:40:42.676873+07:00",
+  "agent": "codex",
+  "request": "ci-failure-20261202",
+  "task": "C199",
+  "completion": "done",
+  "summary": "Reproduced 1.6.5 CI unit failure, repaired obsolete clipboard log-stage assertion and prepared synchronized 1.6.6 release with full fast-gate validation.",
+  "files": [
+    "AGENTS.md",
+    "README.md",
+    "coordination/build-tasks.json",
+    "package.json",
+    "package-lock.json",
+    "src-tauri/Cargo.toml",
+    "src-tauri/Cargo.lock",
+    "src-tauri/tauri.conf.json",
+    "src/testing/copilot-clipboard-boundary.test.ts",
+    "docs/releases/1.6.6.md",
+    "docs/agents/codex/C199-ci-repair.md"
+  ],
+  "file_sha256": {
+    "AGENTS.md": "5825189ed6a853fb5dfbf30f9b1b2525e38ababc231267eb8026b2a922d2c87b",
+    "README.md": "8765711a23347f0ef5a6cff2315878031e14f0e638814cfefecf827c943e9e7c",
+    "coordination/build-tasks.json": "f21d0c2e3b58fd246f0352de0685aea9847b71db2d5aadb06c9a146db429d33d",
+    "package.json": "b44f59be2015b0ddc25e431938641af39d530869337c05d75ffaf1ec629a0b1a",
+    "package-lock.json": "0f91eab6d134d7f897e4405040a226651bb8b507138a637c2553afa5a111fbc5",
+    "src-tauri/Cargo.toml": "a60cf06ccae032ebd8f3247835e1796daf8ed3550a0b46a7b0a18ae42ce8c383",
+    "src-tauri/Cargo.lock": "5ae789abb77331e3a330d0fe0ef3f09bf17f27ea2480d6f00057866c195c36a3",
+    "src-tauri/tauri.conf.json": "41d7f34b2d51751413de8c2a2bb6a1f3333dedb6f96afeda9d4b0a083de8cae4",
+    "src/testing/copilot-clipboard-boundary.test.ts": "9528afd07bf5f38091f3c8e058bc49bfffbdb7c94131245108b616f261af191f",
+    "docs/releases/1.6.6.md": "b055c35c64c57c0467b3f3b2297e430a16cdbdda488c8b950bcf4b88f97a917c",
+    "docs/agents/codex/C199-ci-repair.md": "1356c38cba3a1b83c31fd73e0a65c415c3798c25ebf6d048d9e9e5a7e60bb305"
+  },
+  "checks": [
+    "CI run 46795127669 failed before packaging; reproduced 1 stale assertion failure among 473 tests",
+    "After repair all 473 unit cases across 118 files passed; TypeScript passed",
+    "67 Python tooling, 8 Node release-gate and 13 scroll-core cases passed",
+    "Version consistency and main release eligibility passed; runtime/workflow/signing/capabilities unchanged",
+    "Formatting/lint delegated to Copilot H01; not run"
+  ],
+  "risks": [
+    "Normal main push repairs requested release failure; report confirmation separately without waiting for CI. Installed Edit acceptance and prior runtime risks remain open."
+  ],
+  "review": "pending"
+}

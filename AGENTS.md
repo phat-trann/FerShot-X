@@ -1,5 +1,9 @@
 # Agent instructions
 
+## C199 release regression repair and authorized 1.6.6 push (2026-12-02)
+
+CI for 1.6.5 fails before packaging because a clipboard diagnostic test expects the retired renderer_ipc stage. Update the assertion to native_dispatch, retain the real structured-error/clipboard request checks, and run the complete unit suite plus release fast gates. Publish accumulated 1.6.5 changes and this test repair as synchronized 1.6.6 via normal main push. Preserve historical releases, signing, workflow and user data. Finish at confirmed push without waiting for CI; installed acceptance remains separate.
+
 ## C198 application-wide diagnostic context and authorized 1.6.5 publication (2026-12-02)
 
 User requests detailed error logs across source and a new release. Classify registered IPC failures by fixed operation/area/stage/code/duration, preserve distinct failure stages, cover background FTP transfer/result persistence and verify renderer/native schema compatibility. Keep logs error-only, bounded, local and free of payloads, messages, credentials or private paths. Publish C197 plus these changes as synchronized 1.6.5 via normal main push; keep signing/updater configuration and media intact. Finish after push confirmation; installed Edit acceptance remains pending.

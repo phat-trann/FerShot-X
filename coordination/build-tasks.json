@@ -6136,6 +6136,16 @@
       "shared_claim": "root-wiring",
       "owned_paths": "src/platform/diagnostic*; src-tauri/src/diagnostics.rs; src-tauri/src/ftp.rs; accepted C197 source; product metadata; release docs; normal main push",
       "inputs": "User requests concrete logging across source and publication"
+    },
+    {
+      "id": "C199",
+      "agent": "codex",
+      "title": "Repair stale diagnostic assertion blocking CI and publish 1.6.6",
+      "state": "READY",
+      "work_kind": "integration",
+      "shared_claim": "root-wiring",
+      "owned_paths": "src/testing/copilot-clipboard-boundary.test.ts; release metadata/docs; normal main push",
+      "inputs": "User reports failed 1.6.5 release; GitHub job annotations and full unit reproduction"
     }
   ],
   "allocation": "Codex sole active client; external Antigravity and Copilot inactive; preserve historical authorship.",
@@ -6334,7 +6344,8 @@
       "C195",
       "C196",
       "C197",
-      "C198"
+      "C198",
+      "C199"
     ],
     "copilot": []
   },

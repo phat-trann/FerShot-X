@@ -10,6 +10,7 @@ import {UpdateSettings} from "./features/updater/Updater";
 import { Radio } from "./components/ui/radio";
 import { WindowTitleBar } from "./components/WindowTitleBar";
 import { useContext, useEffect, useRef, useState } from "react";
+import { reportContentReady } from "./platform/preferences-window";
 import { DEFAULT_APP_PREFERENCES, type FerShotAppPreferences } from "./features/app-preferences";
 import { readApplicationPreferences, saveApplicationPreferences, readLoginState, setLaunchAtLogin, setMenuBarIcon, setWorkspaceOnTop, supportsNativeOutput } from "./platform/native";
 import { WorkspaceFtpSettings } from "./Workspace.ftp";
@@ -35,6 +36,8 @@ export default function PreferencesWindow({embedded=false,initialTab}:{embedded?
   const layout=useContext(WindowLayoutContext);
   const initial = initialTab??new URLSearchParams(location.search).get("tab");
   const [tab, setTab] = useState<Tab>(TABS.includes(initial as Tab) ? initial as Tab : "general");
+  // Mount commits the Settings content; native reveals a hidden window only after this.
+  useEffect(()=>{void reportContentReady().catch(()=>{});},[]);
   useEffect(()=>{if(initialTab)setTab(initialTab);},[initialTab]);
   const [value, setValue] = useState<FerShotAppPreferences>({ ...DEFAULT_APP_PREFERENCES, baseSettings: { ...DEFAULT_APP_PREFERENCES.baseSettings } });
   const [uploadingVisited,setUploadingVisited]=useState(initial==="uploading");

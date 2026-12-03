@@ -61,7 +61,9 @@ export default function LibraryWindow(){
  const standaloneChrome=useContext(WindowChromeContext);
  const viewActive=useWindowActive();const viewActiveRef=useRef(viewActive);viewActiveRef.current=viewActive;
  const drainTextRef=useRef(()=>{});
- useEffect(()=>{if(viewActive)drainTextRef.current();},[viewActive]);
+ // While another pane owns the unified window, change events only mark sources stale; refresh once on return.
+ const staleSources=useRef(new Set<LibrarySource>());const refreshRef=useRef<(source:LibrarySource)=>Promise<void>>(async()=>{});
+ useEffect(()=>{if(!viewActive)return;drainTextRef.current();const stale=[...staleSources.current];staleSources.current.clear();for(const source of stale)void refreshRef.current(source);},[viewActive]);
  const [tab,setTab]=useState<LibraryKind>("ftp"),[local,setLocal]=useState<readonly LocalCacheEntry[]>([]),[ftp,setFtp]=useState<readonly FtpQueueItem[]>([]),[selected,setSelected]=useState<string|null>(null),[operationBusy,setBusy]=useState(false),[error,setError]=useState("");
  const activeTab=useRef<LibraryKind>("ftp");
  const [opening,setOpening]=useState<{key:string;requestId:string}|null>(null);
@@ -136,6 +138,7 @@ export default function LibraryWindow(){
   if(source)await readers[source]();
   else await Promise.all([readers.local(),readers.video(),readers.ftp()]);
  }
+ refreshRef.current=refresh;
  useEffect(()=>{
   alive.current=true;
   if(!new URLSearchParams(location.search).has("editor"))document.title="FerShot X — Library";
@@ -149,11 +152,12 @@ export default function LibraryWindow(){
   };
   const readLocal=()=>{void refresh("local");void refresh("video");};
   const readFtp=()=>{void refresh("ftp");};
-  subscribe("fershot-library-updated",source=>{
-   if(source==="local"||source==="video")void refresh(source);
-   else readLocal();
-  },readLocal);
-  subscribe("fershot-ftp-updated",readFtp,readFtp);
+  const changed=(sources:readonly LibrarySource[])=>{
+   if(!viewActiveRef.current){for(const source of sources)staleSources.current.add(source);return;}
+   for(const source of sources)void refresh(source);
+  };
+  subscribe("fershot-library-updated",source=>changed(source==="local"||source==="video"?[source]:["local","video"]),readLocal);
+  subscribe("fershot-ftp-updated",()=>changed(["ftp"]),readFtp);
   const receiveTextCapture=async()=>{
    try{
     if(!live||!viewActiveRef.current)return;
@@ -321,7 +325,7 @@ export default function LibraryWindow(){
      <span className="library-row-thumbnail">{row.video?<span className="library-thumbnail">{row.video.poster?<img src={row.video.poster} alt="" loading="lazy"/>:<VideoIcon size={22} aria-hidden="true"/>}</span>:<Thumbnail row={row}/>}{opening?.key===key(row)&&<span className="library-row-opening"><LoadingState>Opening image in Edit</LoadingState></span>}</span><span className="library-row-info"><strong>{row.upload?row.upload.remotePath:row.name}</strong><span>{row.upload?<>{row.name} · <span className="status-badge" data-tone={uploadTone(row.upload.status)}>{row.upload.status}</span></>:`${row.width} × ${row.height} · ${row.video?`${formatTime(row.video.durationMs)} · `:""}${bytes(row.size??0)}`}</span><time dateTime={dates.get(row.time)!.iso} title={dates.get(row.time)!.full}>{dates.get(row.time)!.display}</time></span>{row.upload&&<CloudUpload size={15} aria-hidden="true"/>}
     </Button>)}
     {!rows.length&&(listing?<LoadingState>Loading library…</LoadingState>:listError?null:<div className="library-empty"><p>{tab==="local"?"No local images.":"No uploads."}</p></div>)}
-   </div>{selectedRows.length>0&&<div className="library-bulk-actions" role="group" aria-label="Selected images"><span>{selectedRows.length} selected</span><ToolHint label={tab==="ftp"?"Copy Links":"Copy Images"} shortcut="⌘C"><Button variant="outline" size="icon" aria-label={tab==="ftp"?"Copy links":"Copy images"} disabled={busy} onClick={()=>void run(copySelection)}><Copy size={16}/></Button></ToolHint>{tab==="ftp"&&<ToolHint label="Remove History"><Button icon={ListX} variant="outline" size="icon" aria-label="Remove history" disabled={busy||selectionBusy} onClick={()=>void run(()=>removeSelection())}/></ToolHint>}<ToolHint label={tab==="ftp"?"Delete Selected From FTP":"Delete Selected"} shortcut="⌫"><Button aria-label={tab==="ftp"?"Delete selected from FTP":"Delete selected"} variant="destructive" size="icon" disabled={busy||selectionBusy} onClick={deleteSelection}><Trash2 size={16}/></Button></ToolHint></div>}<footer><span>{tab==="local"?"Retained for 30 days":""}</span>{standaloneChrome&&<Button variant="ghost" size="icon" aria-label="Settings" onClick={()=>void run(()=>openPreferencesWindow())}><Settings2 size={16}/></Button>}</footer>
+   </div>{selectedRows.length>0&&<div className="library-bulk-actions" role="group" aria-label="Selected images"><span>{selectedRows.length} selected</span><ToolHint label={tab==="ftp"?"Copy Links":"Copy Images"} shortcut="⌘C"><Button variant="outline" size="icon" aria-label={tab==="ftp"?"Copy links":"Copy images"} disabled={busy} onClick={()=>void run(copySelection)}><Copy size={16}/></Button></ToolHint>{tab==="ftp"&&<ToolHint label="Remove History"><Button icon={ListX} variant="outline" size="icon" aria-label="Remove history" disabled={busy||selectionBusy} onClick={()=>void run(()=>removeSelection())}/></ToolHint>}<ToolHint label={tab==="ftp"?"Delete Selected From FTP":"Delete Selected"} shortcut="⌫"><Button aria-label={tab==="ftp"?"Delete selected from FTP":"Delete selected"} variant="destructive" size="icon" disabled={busy||selectionBusy} onClick={deleteSelection}><Trash2 size={16}/></Button></ToolHint></div>}{(tab==="local"||standaloneChrome)&&<footer><span>{tab==="local"?"Retained for 30 days":""}</span>{standaloneChrome&&<Button variant="ghost" size="icon" aria-label="Settings" onClick={()=>void run(()=>openPreferencesWindow())}><Settings2 size={16}/></Button>}</footer>}
   </aside>
   <section className="library-detail" aria-label="Image preview" aria-busy={listing||loading||!!opening}>
    <header>

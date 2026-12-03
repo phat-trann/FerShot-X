@@ -1,4 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Settings2, SquareLibrary, SquarePen, X } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
 import { WindowActivityContext, WindowChromeContext, WindowLayoutContext } from "./window-context";
@@ -7,7 +8,7 @@ import {
   selectWindowView, closeSettingsPanel, validWindowLayout,
   type WindowLayout, type WindowMode, type WindowView,
 } from "./platform/window-layout";
-import { openPreferencesWindow } from "./platform/preferences-window";
+import { openPreferencesWindow, reportContentReady } from "./platform/preferences-window";
 import { flushSettings } from "./use-settings-autosave";
 import { Button } from "./components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "./components/ui/tabs";
@@ -112,6 +113,18 @@ export default function WindowShell() {
     });
     return () => { live = false; off?.(); };
   }, [main]);
+  // Edit is about to be shown: switch the tab synchronously first, so a hidden window is revealed
+  // already on Edit (never Library, then a tab change). Native's own view event follows with a newer revision.
+  useEffect(() => {
+    if (!main) return;
+    const present = () => flushSync(() => setState(old => old.mode === "unified" && old.view !== "edit" ? { ...old, view: "edit" } : old));
+    window.addEventListener("fershot-present-edit", present);
+    return () => window.removeEventListener("fershot-present-edit", present);
+  }, [main]);
+  // Native reveals a hidden window after a view/Settings change only once that change is committed here.
+  useLayoutEffect(() => { if (main && unified) void reportContentReady().catch(() => {}); }, [main, unified, state.revision]);
+  // Load the Settings chunk ahead of time so a menu-bar "Settings…" never waits for it.
+  useEffect(() => { if (main && unified) void import("./PreferencesWindow"); }, [main, unified]);
   useEffect(() => {
     if (main) document.title = `FerShot X — ${unified && state.view === "library" ? "Library" : "Edit"}`;
   }, [main, unified, state.view]);
@@ -127,21 +140,19 @@ export default function WindowShell() {
     </Suspense> : main ? <div className="application-shell" data-layout={state.mode}>
       <UpdaterHost />
       {unified && <header className="application-shell-header">
-        <WindowTitleBar section={state.view === "edit" ? "Edit" : "Library"} />
-        <div className="application-shell-navigation">
-          <Tabs value={state.view} onValueChange={view => void navigate(view)}>
-            <TabsList aria-label="Workspace views">
+        <WindowTitleBar section={state.view === "edit" ? "Edit" : "Library"}
+          center={<Tabs value={state.view} onValueChange={view => void navigate(view)}>
+            <TabsList aria-label="Workspace views" className="application-shell-tabs">
               <TabsTrigger id="workspace-library-tab" value="library" aria-controls="workspace-library-pane">
-                <SquareLibrary size={16} />Library
+                <SquareLibrary size={14} />Library
               </TabsTrigger>
               <TabsTrigger id="workspace-edit-tab" value="edit" aria-controls="workspace-edit-pane">
-                <SquarePen size={16} />Edit
+                <SquarePen size={14} />Edit
               </TabsTrigger>
             </TabsList>
-          </Tabs>
-          <Button icon={Settings2} variant="ghost" size="icon" aria-label="Settings"
-            onClick={() => void openPreferencesWindow().catch(() => setError("Settings could not be opened."))} />
-        </div>
+          </Tabs>}
+          actions={<Button icon={Settings2} variant="ghost" size="icon" aria-label="Settings" className="application-shell-settings"
+            onClick={() => void openPreferencesWindow().catch(() => setError("Settings could not be opened."))} />} />
       </header>}
       {error && <StatusMessage tone="error">{error}</StatusMessage>}
       <div className="application-shell-body">

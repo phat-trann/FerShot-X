@@ -14,3 +14,5 @@ export async function listenPreferencesChanged(handler: () => void): Promise<() 
   const { listen } = await import("@tauri-apps/api/event");
   return listen("fershot-preferences-updated", handler);
 }
+/** Tell native the requested content (Settings or a view) has rendered, so a window opened from the menu bar is revealed with content. */
+export async function reportContentReady():Promise<void>{if(isTauri())await invoke("content_ready");}

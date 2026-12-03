@@ -93,3 +93,61 @@ test("unified captures open at actual size or exact Fit and offer adjacent Fit a
  }
  expect(await calls(page,"fit_editor_window")).toHaveLength(0);
 });
+test("returning to an empty Edit tab reopens the last closed image, but closing in place stays empty",async({page})=>{
+ await unified(page);await openLocal(page);
+ await page.evaluate(()=>(window as any).__EMIT__("fershot-editor-closed"));
+ await expect(page.getByTestId("advanced-workbench-stage")).toHaveCount(0);
+ await page.waitForTimeout(300);expect(await calls(page,"edit_library_image")).toHaveLength(1);
+ await page.getByRole("tab",{name:"Library",exact:true}).click();await page.getByRole("tab",{name:"Edit",exact:true}).click();
+ await expect.poll(async()=>(await calls(page,"edit_library_image")).length).toBe(2);
+ expect((await calls(page,"edit_library_image"))[1].args).toMatchObject({kind:"local",id:"local-1"});
+ await expect(page.getByTestId("advanced-workbench-stage")).toBeVisible();await expect(page.locator(".document-title")).toHaveText("Design.png");
+});
+test("an inactive Library defers refreshes until its tab returns and hides an empty footer",async({page})=>{
+ await unified(page);await expect(page.locator(".library-sidebar>footer")).toHaveCount(0);
+ await page.getByRole("tab",{name:/^Local/}).click();await expect(page.locator(".library-sidebar>footer")).toContainText("Retained for 30 days");
+ await openLocal(page);const before=(await calls(page,"local_cache_list")).length;
+ for(let i=0;i<3;i++)await page.evaluate(()=>(window as any).__EMIT__("fershot-library-updated","local"));
+ await page.waitForTimeout(300);expect((await calls(page,"local_cache_list")).length).toBe(before);
+ await page.getByRole("tab",{name:"Library",exact:true}).click();
+ await expect.poll(async()=>(await calls(page,"local_cache_list")).length).toBe(before+1);
+});
+test("only the zoom action matching the current zoom is highlighted",async({page})=>{
+ await unified(page);await openLocal(page);await page.getByRole("button",{name:"Zoom controls"}).click();
+ const fit=page.getByRole("button",{name:"Fit",exact:true}),actual=page.getByRole("button",{name:"Actual size (100%)",exact:true});
+ await page.getByRole("slider",{name:"Image zoom"}).focus();await page.keyboard.press("End");
+ await expect(actual).toHaveAttribute("aria-pressed","false");await expect(fit).toHaveAttribute("aria-pressed","false");
+ await expect(fit).not.toHaveCSS("background-color","rgb(37, 126, 254)");await expect(actual).not.toHaveCSS("background-color","rgb(37, 126, 254)");
+ await actual.click();await page.getByRole("button",{name:"Zoom controls"}).click();
+ await expect(actual).toHaveAttribute("aria-pressed","true");await expect(actual).toHaveCSS("background-color","rgb(37, 126, 254)");
+});
+test("unified view tabs and Settings share the single title row",async({page})=>{
+ await unified(page);const bar=page.locator(".window-titlebar");await expect(bar.getByRole("tablist",{name:"Workspace views"})).toBeVisible();
+ await expect(bar.getByRole("button",{name:"Settings",exact:true})).toBeVisible();await expect(bar).toHaveCSS("height","30px");
+ await expect(bar.locator(".app-window-title")).toHaveText("FerShot X");
+});
+test("Settings reports ready only after its panel content renders",async({page})=>{
+ await unified(page);await page.waitForTimeout(200);const before=(await calls(page,"content_ready")).length;
+ await page.getByRole("button",{name:"Settings",exact:true}).click();await expect(page.getByRole("dialog",{name:"Settings",exact:true}).getByRole("tab",{name:"General"})).toBeVisible();
+ // Development StrictMode may repeat the mount effect; native reveals once per request.
+ await expect.poll(async()=>(await calls(page,"content_ready")).length).toBeGreaterThan(before);
+});
+test("the separate Settings window reports ready after rendering its requested tab",async({page})=>{
+ await mock(page);await page.goto("/?preferences&tab=updates");await expect(page.getByRole("tab",{name:"Updates"})).toHaveAttribute("data-state","active");
+ await expect.poll(async()=>(await calls(page,"content_ready")).length).toBeGreaterThanOrEqual(1);
+});
+test("a capture from the Library tab is already on Edit when native shows the window",async({page})=>{
+ await unified(page);await page.addInitScript(()=>{});await page.evaluate(()=>{
+  const w=window as any,invoke=w.__TAURI_INTERNALS__.invoke;w.__TAB_AT_SHOW__=[];
+  w.__TAURI_INTERNALS__.invoke=async(command:string,args:any)=>{if(command==="show_editor"||command==="present_editor")w.__TAB_AT_SHOW__.push(document.getElementById("workspace-edit-tab")?.getAttribute("data-state"));return invoke(command,args);};
+ });
+ await expect.poll(async()=>(await calls(page,"plugin:event|listen")).some((call:any)=>call.args.event==="fershot-global-action")).toBe(true);
+ await page.evaluate(()=>(window as any).__EMIT__("fershot-global-action","capture-area"));
+ await expect.poll(()=>page.evaluate(()=>(window as any).__TAB_AT_SHOW__)).toEqual(["active"]);
+ await expect(page.getByTestId("advanced-workbench-stage")).toBeVisible();
+});
+test("content readiness is reported after each unified view change is committed",async({page})=>{
+ await unified(page);const before=(await calls(page,"content_ready")).length;
+ await page.getByRole("tab",{name:"Edit",exact:true}).click();
+ await expect.poll(async()=>(await calls(page,"content_ready")).length).toBeGreaterThan(before);
+});

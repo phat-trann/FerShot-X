@@ -120,5 +120,6 @@
   "read_window_layout",
   "set_window_layout",
   "select_window_view",
-  "close_settings_panel"
+  "close_settings_panel",
+  "content_ready"
 ]

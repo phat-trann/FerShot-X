@@ -43,20 +43,23 @@ fn change(app: &tauri::AppHandle, update: impl FnOnce(&mut Snapshot)) -> Result<
         update(&mut state); state.revision += 1; state.clone() };
     publish(app, &state); Ok(state)
 }
-pub fn select(app: &tauri::AppHandle, view: View) -> Result<(), NativeError> {
-    let current=snapshot(app)?;if current.view==view{return Ok(());}
+/// Returns whether the view actually changed (and was published).
+pub fn select(app: &tauri::AppHandle, view: View) -> Result<bool, NativeError> {
+    let current=snapshot(app)?;if current.view==view{return Ok(false);}
     // A tray destination may change behind Settings; never discard unflushed fields.
-    change(app, |state| { state.view = view; })?; Ok(())
+    change(app, |state| { state.view = view; })?; Ok(true)
 }
 pub fn dismiss_settings(app: &tauri::AppHandle) -> Result<(), NativeError> {
     change(app, |state| state.settings_tab = None)?; Ok(())
 }
 pub fn open_settings(app: &tauri::AppHandle, tab: Option<&str>) -> Result<(), NativeError> {
     let window = app.get_webview_window("main").ok_or_else(failure)?;
-    if window.is_visible().unwrap_or(false){window.set_focus().map_err(|_|failure())?;}else{crate::lifecycle::bring_to_front(&window).map_err(|_| failure())?;}
+    // Open the panel first; a hidden window is revealed only after Settings has rendered.
     let tab=tab.unwrap_or("general");
     change(app, |state| state.settings_tab = Some(tab.to_owned()))?;
-    let _=app.emit_to("main","fershot-preferences-tab",tab); Ok(())
+    let _=app.emit_to("main","fershot-preferences-tab",tab);
+    if window.is_visible().unwrap_or(false){window.set_focus().map_err(|_|failure())?;}else{crate::preferences_window::reveal_when_ready(app,"main");}
+    Ok(())
 }
 fn initialize(state:&mut Snapshot,read:impl FnOnce()->Result<Mode,NativeError>)->Result<bool,NativeError>{
     if state.initialized{return Ok(false);}
@@ -88,7 +91,7 @@ pub fn read_window_layout(window: tauri::WebviewWindow, app: tauri::AppHandle) -
 pub fn select_window_view(view: View, window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<(), NativeError> {
     crate::imaging::validate_window_label(window.label())?;
     if !unified(&app) { return Err(failure()); }
-    select(&app, view)
+    select(&app, view).map(|_|())
 }
 #[tauri::command]
 pub fn close_settings_panel(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<(), NativeError> {

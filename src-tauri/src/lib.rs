@@ -131,6 +131,7 @@ pub fn run() {
             imaging::copy_image,
             preferences::load_preferences,
             preferences_window::open_preferences_window,
+            preferences_window::content_ready,
             preferences::load_application_preferences,
             preferences::save_application_preferences,
             application_services::read_login_state,

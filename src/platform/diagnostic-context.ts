@@ -4,6 +4,7 @@ export type DiagnosticStage = "renderer_ipc"|"live_text_analysis"|"live_text_lay
 export function diagnosticContext(command:string):{area:LogArea;stage:DiagnosticStage}{
  if(command.startsWith("updater_")||command.includes("update"))return {area:"app",stage:command.includes("restart")?"update_restart":command.includes("download")?"update_download":command.includes("install")?"update_install":"update_check"};
  if(command.startsWith("live_text_"))return {area:"image",stage:command==="live_text_layout"?"live_text_layout":"live_text_analysis"};
+ if(command==="present_editor")return {area:"image",stage:"window_show"};
  if(command==="fit_editor_window")return {area:"image",stage:"window_geometry"};
  if(command.startsWith("show_")||command.includes("preferences_window")||command==="hide_workspace")return {area:"app",stage:"window_show"};
  if(command.startsWith("capture_")||command==="start_recording"||command==="stop_recording")return {area:"capture",stage:"capture_dispatch"};

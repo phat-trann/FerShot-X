@@ -119,15 +119,12 @@ export class NativeOperationError extends Error {
 function requireDesktop() {
   if (!isTauri()) throw new NativeOperationError("desktop_required", "Open the desktop app to capture, transform, copy or save images.");
 }
-/** True only when this window is on screen and key, the one state where WebKit reliably runs frames and timers. */
-export function pageRendersFrames():boolean{return typeof document!=="undefined"&&document.visibilityState==="visible"&&document.hasFocus();}
 async function nativeCall<T>(command: string, args: Record<string, unknown>): Promise<T> {
   requireDesktop();
   const capture=typeof window!=="undefined"&&["capture_image","capture_repeat_area","capture_active_window","capture_scroll_image"].includes(command);
-  // Let a visible Edit paint its masked canvas before native hides it. Only an on-screen, focused
-  // page is guaranteed to run frames/timers: a hidden or background WKWebView can stall both until
-  // another event arrives, which used to swallow the first capture. Native waits after hiding anyway.
-  if(capture){window.dispatchEvent(new Event("fershot-capture-starting"));if(pageRendersFrames())await new Promise<void>(resolve=>{let done=false;const finish=()=>{if(!done){done=true;resolve();}};requestAnimationFrame(()=>requestAnimationFrame(finish));setTimeout(finish,100);});}
+  // Mask synchronously; native already hides app windows before capture. Never wait for
+  // a frame or JS timer here: WKWebView can suspend both despite stale visibility/focus flags.
+  if(capture)window.dispatchEvent(new Event("fershot-capture-starting"));
   const started=performance.now();
   try { const result = await invoke<T>(command, args); logNativeOperation(command, false); return result; }
   catch (error) {

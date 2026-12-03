@@ -17,7 +17,7 @@ import { WindowTitleBar } from "./components/WindowTitleBar";
 import { mapItem } from "./features/editor/konva/model";
 import {captureScrollResult,scrollPartialMessage} from "./platform/native";
 import {Copy,Save,CloudUpload,Undo2,X} from "lucide-react";
-import { fitEditorWindow } from "./platform/library";
+import { fitEditorWindow, presentEditor } from "./platform/library";
 import { takeEditorImage,showEditor,listenLibrary,previewCapturedText } from "./platform/library";
 import { Button } from "./components/ui/button";
 import { FtpFailurePanel } from "./features/ftp-failure/FtpFailurePanel";
@@ -41,7 +41,7 @@ import { useWorkspaceFtp } from "./Workspace.ftp";
 import { enqueueFtpUpload, startFtpUpload, copyUploadUrl } from "./platform/ftp";
 import { withOutputPreferences } from "./platform/output-preferences";
 import { captureActiveWindow } from "./platform/native";
-import { hideWorkspace, pageRendersFrames } from "./platform/native";
+import { hideWorkspace } from "./platform/native";
 import { WorkspaceDocumentOpen } from "./Workspace.document-open";
 import { openRequestedDocument } from "./platform/native";
 import { listenGlobalActions, listenWorkspaceMenu } from "./platform/native";
@@ -128,34 +128,37 @@ export default function Workspace() {
     for (const item of ftpQueue.items) if (item.status === "success"&&!item.remotePath.endsWith(".mp4")) void localHistory.forget(item.sourceId,item.sourceRevision).catch(()=>{});
   }, [ftpQueue.items, localHistory.forget]);
 
-  const pendingPresentation=useRef<{id:string;requestId?:string;sized:boolean;prepared:boolean;painted:boolean;fallback:boolean;timer?:ReturnType<typeof setTimeout>;watchdog?:ReturnType<typeof setTimeout>;stallReported?:boolean}|null>(null);
-  function clearPresentation(){const pending=pendingPresentation.current;if(pending?.timer!==undefined)clearTimeout(pending.timer);if(pending?.watchdog!==undefined)clearTimeout(pending.watchdog);pendingPresentation.current=null;}
+  const pendingPresentation=useRef<{id:string;requestId?:string;width:number;height:number;prepared:boolean;dispatched:boolean;watchdog?:ReturnType<typeof setTimeout>;stallReported?:boolean}|null>(null);
+  function clearPresentation(){const pending=pendingPresentation.current;if(pending?.watchdog!==undefined)clearTimeout(pending.watchdog);pendingPresentation.current=null;}
   /** A capture whose Edit never appeared: log which step it was still waiting for (no content). */
   function reportStalledPresentation(){
     const pending=pendingPresentation.current,timing=presentationTiming.current;if(!pending||pending.stallReported||timing?.id!==pending.id)return;pending.stallReported=true;
-    const stage=!pending.prepared?"image_decode":!pending.sized?"window_geometry":"window_show";
+    const stage=!pending.prepared?"image_decode":"window_show";
     recordDiagnostic("image","failed","window_failed",{operation:"capture_present_stalled",durationMs:Math.round(performance.now()-timing.returned),stage});
   }
   useEffect(()=>{const start=()=>{reportStalledPresentation();clearPresentation();};window.addEventListener("fershot-capture-starting",start);return()=>{window.removeEventListener("fershot-capture-starting",start);clearPresentation();};},[]);
   /** Capture-to-Edit phase timestamps; only a slow presentation (no content) is logged. */
-  const presentationTiming=useRef<{id:string;returned:number;prepared:number;sized?:number}|null>(null);
+  const presentationTiming=useRef<{id:string;returned:number;prepared:number}|null>(null);
   function reportSlowPresentation(id:string){
     const timing=presentationTiming.current;if(!timing||timing.id!==id)return;presentationTiming.current=null;
-    const shown=performance.now(),sized=timing.sized??timing.prepared,total=shown-timing.returned;
+    const shown=performance.now(),total=shown-timing.returned;
     if(total<1500)return;
-    const phases=[["image_decode",timing.prepared-timing.returned],["window_geometry",sized-timing.prepared],["window_show",shown-sized]] as const;
+    const phases=[["image_decode",timing.prepared-timing.returned],["window_show",shown-timing.prepared]] as const;
     const slowest=phases.reduce((a,b)=>b[1]>a[1]?b:a);
     recordDiagnostic("image","failed","other",{operation:"capture_present",durationMs:Math.round(total),stage:slowest[0]});
   }
-  function presentDocument(id:string,part:"sized"|"prepared"|"painted"|"fallback"){
-    const pending=pendingPresentation.current;if(!mounted.current||closeAfterOperation.current||pending?.id!==id)return;
-    if(part==="sized"&&presentationTiming.current?.id===id)presentationTiming.current.sized=performance.now();
-    pending[part]=true;
-    if(!pending.sized||!pending.prepared)return;
-    // A hidden or background WKWebView can defer painting, frames and timers until it is shown, so only a
-    // focused, visible Edit waits for paint. Its newly committed, empty canvas is safe to present with a loading overlay.
-    if(pending.painted||pending.fallback||!pageRendersFrames()){clearPresentation();const revision=sessionRevision.current;void showEditor(pending.requestId).then(()=>reportSlowPresentation(id)).catch(()=>{if(mounted.current&&sessionRevision.current===revision)setError("Edit could not be opened. Retry from Library; the image is retained.");});}
-    else if(pending.timer===undefined)pending.timer=setTimeout(()=>presentDocument(id,"fallback"),250);
+  function presentDocument(id:string,part:"prepared"|"painted"){
+    const pending=pendingPresentation.current;
+    if(part!=="prepared"||!mounted.current||closeAfterOperation.current||pending?.id!==id||pending.dispatched)return;
+    pending.prepared=true;pending.dispatched=true;
+    if(presentationTiming.current?.id===id)presentationTiming.current.prepared=performance.now();
+    const revision=sessionRevision.current;
+    void presentEditor(pending.width,pending.height,pending.requestId).then(()=>{
+      if(pendingPresentation.current?.id===id)clearPresentation();reportSlowPresentation(id);
+    }).catch(()=>{
+      if(pendingPresentation.current?.id===id)clearPresentation();
+      if(mounted.current&&sessionRevision.current===revision)setError("Edit could not be opened. Retry from Library; the image is retained.");
+    });
   }
   function retireUnusedImages(){
     const retired=liveImages.current.filter(document=>!retainedImages.current.has(document.id)&&durableImages.current.has(document.id));
@@ -177,11 +180,10 @@ export default function Workspace() {
     if(retained.length>=32||residentBytes+weight(next)>256*1024*1024){URL.revokeObjectURL(next.src);throw new RangeError("Finish saving the current documents before opening another image.");}
     retainedImages.current=wanted;retireUnusedImages();releaseVideo();setVideoDocument(null);
     sessionRevision.current++;
-    clearPresentation();pendingPresentation.current={id:next.id,requestId:next.libraryRequestId,sized:false,prepared:false,painted:false,fallback:false};
-    void fitEditorWindow(next.width,next.height).then(()=>presentDocument(next.id,"sized")).catch(()=>{
-      // IPC already records the sizing failure. Present the committed canvas at the retained size.
-      presentDocument(next.id,"sized");
-    });
+    clearPresentation();
+    if(presentationTiming.current?.id!==next.id)presentationTiming.current=null;
+    pendingPresentation.current={id:next.id,requestId:next.libraryRequestId,width:next.width,height:next.height,prepared:false,dispatched:false};
+    if(presentationTiming.current?.id===next.id)pendingPresentation.current.watchdog=setTimeout(reportStalledPresentation,5000);
     setEditing(true);
     liveImages.current = [...liveImages.current, next];
     setImages([...liveImages.current]);
@@ -289,11 +291,8 @@ export default function Workspace() {
       return;
     }
     // Commit the fresh canvas even when WebKit has suspended foreground painting.
-    const returned=performance.now();
+    const returned=performance.now();presentationTiming.current={id:captured.id,returned,prepared:returned};
     flushSync(() => addDocument(captured, true));
-    presentationTiming.current={id:captured.id,returned,prepared:performance.now()};
-    // Throttled pages may run this late, but the next capture also reports a still-pending presentation.
-    if(pendingPresentation.current?.id===captured.id)pendingPresentation.current.watchdog=setTimeout(reportStalledPresentation,5000);
     if (!mounted.current) return;
     setCapturePreviewId(null); setEditing(true);  
     setNotice("Capture ready to edit. Press ⌘S to upload.");

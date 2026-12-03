@@ -290,14 +290,15 @@ test("hidden capture presents its committed canvas while animation frames are su
  expect(await page.evaluate(()=>(window as any).__PRESENTED_LOADING__)).toEqual([{pixel:[0,0,0,0],loading:true}]);
 });
 
-for(const cancel of ["next capture","close"])test(`deferred capture presentation cannot reopen after ${cancel}`,async({page})=>{
+for(const cancel of ["next capture","close"])test(`late capture decode cannot reopen Edit after ${cancel}`,async({page})=>{
  await openImage(page,false);await expect.poll(()=>calls(page,"show_editor")).toHaveLength(1);await deferCaptureDecode(page,false);
+ await expect.poll(()=>calls(page,"show_editor")).toHaveLength(2);
  await expect(page.locator(".editor-source-loading")).toBeVisible();
  await page.evaluate(cancel=>{const w=window as any;if(cancel==="close")w.__EMIT__("fershot-editor-closed");else window.dispatchEvent(new Event("fershot-capture-starting"));},cancel);
- await page.waitForTimeout(400);expect(await calls(page,"show_editor")).toHaveLength(1);
+ await page.waitForTimeout(400);expect(await calls(page,"show_editor")).toHaveLength(2);
  await page.evaluate(()=>{const w=window as any;w.__HOLD_IMAGE__=false;w.__DEFERRED_IMAGES__.splice(0).forEach((release:()=>void)=>release());});
  if(cancel==="close")await expect(page.getByTestId("advanced-workbench-stage")).toHaveCount(0);
- await page.waitForTimeout(100);expect(await calls(page,"show_editor")).toHaveLength(1);
+ await page.waitForTimeout(100);expect(await calls(page,"show_editor")).toHaveLength(2);
 });
 
  test("Library shortcuts work from the Local preview and match bulk icon actions",async({page})=>{
@@ -337,4 +338,14 @@ for(const showFails of [false,true])test(`capture sizing failure handles Edit fa
  if(showFails)await expect(page.getByRole("alert")).toContainText("Edit could not be opened");
  else await expect(page.getByRole("alert")).toHaveCount(0);
  await page.waitForTimeout(100);expect(await page.evaluate(()=>(window as any).__UNHANDLED__)).toBe(0);
+});
+
+test("first capture presents once when focus flags are stale and both frames and timers are suspended",async({page})=>{
+ await openImage(page,false);await expect.poll(()=>calls(page,"show_editor")).toHaveLength(1);
+ await page.evaluate(()=>{window.requestAnimationFrame=()=>0;window.setTimeout=(()=>0)as typeof window.setTimeout;document.hasFocus=()=>true;Object.defineProperty(document,"visibilityState",{configurable:true,get:()=>"visible"});});
+ await deferCaptureDecode(page,false);
+ await expect.poll(()=>calls(page,"show_editor")).toHaveLength(2);
+ expect(await calls(page,"capture_image")).toHaveLength(1);
+ expect(await calls(page,"present_editor")).toHaveLength(2);
+ expect(await page.evaluate(()=>(window as any).__PRESENTED_LOADING__)).toEqual([{pixel:[0,0,0,0],loading:true}]);
 });

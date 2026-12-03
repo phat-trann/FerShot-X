@@ -1,3 +1,6 @@
+import {WindowLayoutContext} from "./window-context";
+import {NativeSelect} from "./components/ui/select";
+import type {SettingsTab,WindowMode} from "./platform/window-layout";
 import {RecordingSettings} from "./features/recording/RecordingSettings";
 import {serializeSettingsWrite,useSettingsAutosave} from "./use-settings-autosave";
 import { RefreshCw } from "lucide-react";
@@ -6,7 +9,7 @@ import {StatusMessage,type StatusTone} from "./components/ui/status";
 import {UpdateSettings} from "./features/updater/Updater";
 import { Radio } from "./components/ui/radio";
 import { WindowTitleBar } from "./components/WindowTitleBar";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { DEFAULT_APP_PREFERENCES, type FerShotAppPreferences } from "./features/app-preferences";
 import { readApplicationPreferences, saveApplicationPreferences, readLoginState, setLaunchAtLogin, setMenuBarIcon, setWorkspaceOnTop, supportsNativeOutput } from "./platform/native";
 import { WorkspaceFtpSettings } from "./Workspace.ftp";
@@ -28,9 +31,11 @@ const TITLES: Record<Tab, string> = { general: "General", hotkeys: "Hotkeys", up
 const TAB_ICONS = { general: Settings2, hotkeys: Keyboard, uploading: CloudUpload, advanced: SlidersHorizontal,updates:CloudSync };
 function TabIcon({tab}: {tab: Tab}) { const Icon = TAB_ICONS[tab]; return <Icon size={25.92} strokeWidth={1.6} aria-hidden="true"/>; }
 
-export default function PreferencesWindow() {
-  const initial = new URLSearchParams(location.search).get("tab");
+export default function PreferencesWindow({embedded=false,initialTab}:{embedded?:boolean;initialTab?:SettingsTab}={}) {
+  const layout=useContext(WindowLayoutContext);
+  const initial = initialTab??new URLSearchParams(location.search).get("tab");
   const [tab, setTab] = useState<Tab>(TABS.includes(initial as Tab) ? initial as Tab : "general");
+  useEffect(()=>{if(initialTab)setTab(initialTab);},[initialTab]);
   const [value, setValue] = useState<FerShotAppPreferences>({ ...DEFAULT_APP_PREFERENCES, baseSettings: { ...DEFAULT_APP_PREFERENCES.baseSettings } });
   const [uploadingVisited,setUploadingVisited]=useState(initial==="uploading");
   useEffect(()=>{if(tab==="uploading")setUploadingVisited(true);},[tab]);
@@ -49,8 +54,7 @@ export default function PreferencesWindow() {
   },reason=>{if(mounted.current){setNoticeTone("error");setNotice(reason instanceof Error?reason.message:"Preferences could not be saved. Change a setting to retry.");}});
   useEffect(() => {
     mounted.current = true; let live = true;
-    document.title = "FerShot X — Settings";
-    document.body.classList.add("preferences-page");
+    if(!embedded){document.title = "FerShot X — Settings";document.body.classList.add("preferences-page");}
     void readApplicationPreferences().then(async loaded => {
       if (!live) return;
       let next = { ...loaded };
@@ -64,7 +68,7 @@ export default function PreferencesWindow() {
       const off = await listen<string>("fershot-preferences-tab", event => { if (live && TABS.includes(event.payload as Tab)) setTab(event.payload as Tab); });
       if (live) dispose = off; else off();
     }).catch(() => {});
-    return () => { live = false; mounted.current = false; dispose?.(); document.body.classList.remove("preferences-page"); };
+    return () => { live = false; mounted.current = false; dispose?.(); if(!embedded)document.body.classList.remove("preferences-page"); };
   }, []);
   async function run(operation: () => Promise<void>) {
     if (pending.current) return;
@@ -90,13 +94,14 @@ export default function PreferencesWindow() {
     });
   }
   return <Tabs value={tab} onValueChange={next => setTab(next as Tab)} asChild><main className="preferences-window">
-    <WindowTitleBar section="Settings"/>
+    {!embedded&&<WindowTitleBar section="Settings"/>}
     <TabsList aria-label="Settings sections" className="preferences-tabs">
       {TABS.map(item => <TabsTrigger key={item} value={item} id={`tab-${item}`} aria-controls={`pane-${item}`}><TabIcon tab={item}/><span>{TITLES[item]}</span></TabsTrigger>)}
     </TabsList>
     <motion.div className="preferences-content" initial={{opacity: 0}} animate={{opacity: 1}} transition={{duration: reducedMotion ? 0 : 0.12}}>
       {noticeTone==="error"&&notice&&<StatusMessage tone="error" className="preferences-error">{notice}</StatusMessage>}
       <section role="tabpanel" id="pane-general" aria-labelledby="tab-general" hidden={tab !== "general"}>
+        {layout&&<fieldset aria-label="Window layout" disabled={busy}><h3 className="preference-section-title">Workspace</h3><label className="preference-row"><span>Window layout</span><NativeSelect aria-label="Window layout" value={layout.state.mode} onChange={event=>{const mode=event.target.value as WindowMode;void run(()=>layout.setMode(mode));}}><option value="separate">Separate windows</option><option value="unified">Single window</option></NativeSelect></label></fieldset>}
         <fieldset aria-label="Capture & export" disabled={!ready || busy}><h3 className="preference-section-title">Capture & export</h3>
           <div className="preference-row"><span>Save format</span><div role="radiogroup" aria-label="Preferred export format" className="preference-segment">
             {(["png", "jpeg"] as const).map(format => <label key={format}><Radio name="save-format" checked={value.baseSettings.saveFormat === format} onChange={() => setBase("saveFormat", format)} />{format.toUpperCase()}</label>)}

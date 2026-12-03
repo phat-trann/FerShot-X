@@ -3,6 +3,8 @@ export type DiagnosticStage = "renderer_ipc"|"live_text_analysis"|"live_text_lay
 /** Fixed command names only; no payload, message, URL, file name or credential inspection. */
 export function diagnosticContext(command:string):{area:LogArea;stage:DiagnosticStage}{
  if(command.startsWith("updater_")||command.includes("update"))return {area:"app",stage:command.includes("restart")?"update_restart":command.includes("download")?"update_download":command.includes("install")?"update_install":"update_check"};
+ if(command==="read_window_layout"||command==="set_window_layout")return {area:"settings",stage:command==="read_window_layout"?"settings_read":"settings_write"};
+ if(command==="select_window_view"||command==="close_settings_panel")return {area:"app",stage:"window_show"};
  if(command.startsWith("live_text_"))return {area:"image",stage:command==="live_text_layout"?"live_text_layout":"live_text_analysis"};
  if(command==="present_editor")return {area:"image",stage:"window_show"};
  if(command==="fit_editor_window")return {area:"image",stage:"window_geometry"};

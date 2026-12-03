@@ -21,7 +21,7 @@ export const saveRecordingSettings=async(value:RecordingSettings)=>recordingSett
 export const readRecordingStatus=()=>call<RecordingStatus>("read_recording_status");
 export const startRecording=(mode:"fullscreen"|"area"="fullscreen")=>call<void>("start_recording",{mode});
 export const listRecordings=()=>call<VideoClip[]>("recording_list");
-export const readRecording=(id:string)=>call<VideoDocument>("recording_document",{id});
+export const readRecording=(id:string,preview=false)=>call<VideoDocument>("recording_document",{id,...(preview?{preview:true}:{})});
 export const saveVideoDraft=(id:string,draft:VideoDraft)=>call<void>("recording_save_draft",{id,draft:nativeVideoDraft(draft)});
 export const removeRecording=(id:string)=>call<void>("recording_remove",{id});
 export const openRecording=(id:string,requestId?:string)=>call<void>("recording_edit",{id,requestId});

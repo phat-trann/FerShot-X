@@ -96,7 +96,7 @@ pub async fn local_cache_remove(id: String, expected_revision:Option<String>,win
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<LocalStore>(); let _guard = state.0.lock().map_err(|_| fail())?;
         let removed = remove_at(&open(&root(&app)?)?,&id,expected_revision.as_deref())?;
-        if removed { let _ = app.emit_to("library", "fershot-library-updated", "local"); }
+        if removed { let _ = app.emit("fershot-library-updated", "local"); }
         Ok(removed)
     }).await.map_err(|_| fail())?
 }
@@ -219,7 +219,7 @@ fn validate_draft(value:&serde_json::Value,width:u32,height:u32)->Result<(),Nati
   let bytes=serde_json::to_vec(&serde_json::json!({"imageChecksum":checksum(&image.png_bytes),"draft":request.draft})).map_err(|_|fail())?;cache.write_draft(&request.id,&bytes).map_err(|_|fail())?;
   let mut metadata=image.metadata;metadata.revision=metadata.revision.saturating_add(1);let revision=cache.snapshot_revision(&request.id).map_err(|_|fail())?;entry(metadata,w,h,revision)
  };
- let _=app.emit_to("library","fershot-library-updated","local");Ok(result)
+ let _=app.emit("fershot-library-updated","local");Ok(result)
  }).await.map_err(|_|fail())?
 }
 fn draft_at(cache:&LocalCache,id:&str,png:&[u8])->Result<Option<serde_json::Value>,NativeError>{

@@ -116,5 +116,9 @@
   "capture_job_wait",
   "global_shortcut",
   "recording_maintenance",
-  "capture_present_stalled"
+  "capture_present_stalled",
+  "read_window_layout",
+  "set_window_layout",
+  "select_window_view",
+  "close_settings_panel"
 ]

@@ -1,3 +1,5 @@
+import {useWindowActive,WindowChromeContext} from "./window-context";
+import {useContext} from "react";
 import {supportsLiveText,type LiveTextState} from "./platform/live-text";
 import {Toggle} from "./components/ui/toggle";
 import {LibraryImagePreview} from "./components/LibraryImagePreview";
@@ -56,6 +58,10 @@ const Thumbnail=memo(function Thumbnail({row}:{row:Row}){
  return <span className="library-thumbnail" ref={element}>{src?<img src={src} alt="" loading="lazy"/>:<Images size={22} aria-hidden="true"/>}</span>;
 },(a,b)=>a.row.kind===b.row.kind&&a.row.id===b.row.id&&a.row.size===b.row.size&&a.row.time===b.row.time&&a.row.revision===b.row.revision);
 export default function LibraryWindow(){
+ const standaloneChrome=useContext(WindowChromeContext);
+ const viewActive=useWindowActive();const viewActiveRef=useRef(viewActive);viewActiveRef.current=viewActive;
+ const drainTextRef=useRef(()=>{});
+ useEffect(()=>{if(viewActive)drainTextRef.current();},[viewActive]);
  const [tab,setTab]=useState<LibraryKind>("ftp"),[local,setLocal]=useState<readonly LocalCacheEntry[]>([]),[ftp,setFtp]=useState<readonly FtpQueueItem[]>([]),[selected,setSelected]=useState<string|null>(null),[operationBusy,setBusy]=useState(false),[error,setError]=useState("");
  const activeTab=useRef<LibraryKind>("ftp");
  const [opening,setOpening]=useState<{key:string;requestId:string}|null>(null);
@@ -132,7 +138,7 @@ export default function LibraryWindow(){
  }
  useEffect(()=>{
   alive.current=true;
-  document.title="FerShot X — Library";
+  if(!new URLSearchParams(location.search).has("editor"))document.title="FerShot X — Library";
   let live=true;
   const disposers:Array<()=>void>=[];
   const subscribe=(event:string,handler:(payload:unknown)=>void,initialRead:()=>void)=>{
@@ -150,6 +156,7 @@ export default function LibraryWindow(){
   subscribe("fershot-ftp-updated",readFtp,readFtp);
   const receiveTextCapture=async()=>{
    try{
+    if(!live||!viewActiveRef.current)return;
     const id=await takeTextCapture();
     if(!live||!id)return;
     await refresh("local");
@@ -167,6 +174,7 @@ export default function LibraryWindow(){
   };
   let textPending=false,textAgain=false;
   const drainTextCapture=()=>{
+   if(!live||!viewActiveRef.current)return;
    if(textPending){textAgain=true;return;}
    textPending=true;
    void (async()=>{
@@ -174,8 +182,9 @@ export default function LibraryWindow(){
     finally{textPending=false;}
    })();
   };
+  drainTextRef.current=drainTextCapture;
   subscribe("fershot-text-captured",drainTextCapture,drainTextCapture);
-  const onVisible=()=>{if(live&&!document.hidden){void refresh();drainTextCapture();}};
+  const onVisible=()=>{if(live&&viewActiveRef.current&&!document.hidden){void refresh();drainTextCapture();}};
   document.addEventListener("visibilitychange",onVisible);
   const onFocus=()=>{if(live&&!document.hidden)drainTextCapture();};
   window.addEventListener("focus",onFocus);
@@ -223,7 +232,7 @@ export default function LibraryWindow(){
    try{
     let result:PreviewResult;
     if(row.isVideo){
-     const document=row.video?await readRecording(row.id):null;
+     const document=row.video?await readRecording(row.id,true):null;
      leased=!!document;
      const clip=document?.clip??await readFtpVideo(row.id,force);
      result={key:request,clip,document};
@@ -287,7 +296,7 @@ export default function LibraryWindow(){
  },[]);
  {
   const blocked=(event:Event)=>{
-   if(event.defaultPrevented||document.hidden||pendingDelete.length||document.querySelector('[aria-modal="true"]'))return true;
+   if(!viewActive||event.defaultPrevented||document.hidden||pendingDelete.length||document.querySelector('[aria-modal="true"]'))return true;
    const target=event.target instanceof Element?event.target:document.activeElement;
    return target instanceof Element&&!!target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]');
   };
@@ -312,7 +321,7 @@ export default function LibraryWindow(){
      <span className="library-row-thumbnail">{row.video?<span className="library-thumbnail">{row.video.poster?<img src={row.video.poster} alt="" loading="lazy"/>:<VideoIcon size={22} aria-hidden="true"/>}</span>:<Thumbnail row={row}/>}{opening?.key===key(row)&&<span className="library-row-opening"><LoadingState>Opening image in Edit</LoadingState></span>}</span><span className="library-row-info"><strong>{row.upload?row.upload.remotePath:row.name}</strong><span>{row.upload?<>{row.name} · <span className="status-badge" data-tone={uploadTone(row.upload.status)}>{row.upload.status}</span></>:`${row.width} × ${row.height} · ${row.video?`${formatTime(row.video.durationMs)} · `:""}${bytes(row.size??0)}`}</span><time dateTime={dates.get(row.time)!.iso} title={dates.get(row.time)!.full}>{dates.get(row.time)!.display}</time></span>{row.upload&&<CloudUpload size={15} aria-hidden="true"/>}
     </Button>)}
     {!rows.length&&(listing?<LoadingState>Loading library…</LoadingState>:listError?null:<div className="library-empty"><p>{tab==="local"?"No local images.":"No uploads."}</p></div>)}
-   </div>{selectedRows.length>0&&<div className="library-bulk-actions" role="group" aria-label="Selected images"><span>{selectedRows.length} selected</span><ToolHint label={tab==="ftp"?"Copy Links":"Copy Images"} shortcut="⌘C"><Button variant="outline" size="icon" aria-label={tab==="ftp"?"Copy links":"Copy images"} disabled={busy} onClick={()=>void run(copySelection)}><Copy size={16}/></Button></ToolHint>{tab==="ftp"&&<ToolHint label="Remove History"><Button icon={ListX} variant="outline" size="icon" aria-label="Remove history" disabled={busy||selectionBusy} onClick={()=>void run(()=>removeSelection())}/></ToolHint>}<ToolHint label={tab==="ftp"?"Delete Selected From FTP":"Delete Selected"} shortcut="⌫"><Button aria-label={tab==="ftp"?"Delete selected from FTP":"Delete selected"} variant="destructive" size="icon" disabled={busy||selectionBusy} onClick={deleteSelection}><Trash2 size={16}/></Button></ToolHint></div>}<footer><span>{tab==="local"?"Retained for 30 days":""}</span><Button variant="ghost" size="icon" aria-label="Settings" onClick={()=>void run(()=>openPreferencesWindow())}><Settings2 size={16}/></Button></footer>
+   </div>{selectedRows.length>0&&<div className="library-bulk-actions" role="group" aria-label="Selected images"><span>{selectedRows.length} selected</span><ToolHint label={tab==="ftp"?"Copy Links":"Copy Images"} shortcut="⌘C"><Button variant="outline" size="icon" aria-label={tab==="ftp"?"Copy links":"Copy images"} disabled={busy} onClick={()=>void run(copySelection)}><Copy size={16}/></Button></ToolHint>{tab==="ftp"&&<ToolHint label="Remove History"><Button icon={ListX} variant="outline" size="icon" aria-label="Remove history" disabled={busy||selectionBusy} onClick={()=>void run(()=>removeSelection())}/></ToolHint>}<ToolHint label={tab==="ftp"?"Delete Selected From FTP":"Delete Selected"} shortcut="⌫"><Button aria-label={tab==="ftp"?"Delete selected from FTP":"Delete selected"} variant="destructive" size="icon" disabled={busy||selectionBusy} onClick={deleteSelection}><Trash2 size={16}/></Button></ToolHint></div>}<footer><span>{tab==="local"?"Retained for 30 days":""}</span>{standaloneChrome&&<Button variant="ghost" size="icon" aria-label="Settings" onClick={()=>void run(()=>openPreferencesWindow())}><Settings2 size={16}/></Button>}</footer>
   </aside>
   <section className="library-detail" aria-label="Image preview" aria-busy={listing||loading||!!opening}>
    <header>
@@ -336,7 +345,7 @@ export default function LibraryWindow(){
     {issue===previewError&&current&&<Button icon={RefreshCw} variant="outline" size="sm" onClick={retryPreview}>Retry preview</Button>}
     {issue===previewError&&current?.kind==="ftp"&&<Button icon={Settings2} variant="outline" size="sm" onClick={()=>void run(()=>openPreferencesWindow("uploading"))}>Open Settings</Button>}
    </div>}
-   <div className="library-preview">{opening&&<div className="library-opening-overlay"><LoadingState>Opening image in Edit</LoadingState></div>}{listing?<LoadingState>Loading library…</LoadingState>:loading?<LoadingState>Loading preview…</LoadingState>:videoPreview?<VideoPreview key={`${videoPreview.id}:${previewRevision}:${current?.revision??""}`} clip={videoPreview} document={videoPreviewDocument}/>:preview?<LibraryImagePreview key={selected??preview.id} image={preview} name={current?.name??"Selected image"} liveText={liveText} onLiveTextState={setLiveTextState} onLiveTextError={message=>{setLiveText(false);setLiveTextState("idle");setError(message);}}/>:current?<EmptyState icon={ImageOff} title="This preview is unavailable."/>:rows.length?<EmptyState icon={Images} title="Select an image."/>:listError?<EmptyState icon={ImageOff} title="Refresh to load your library." action={<Button icon={RefreshCw} onClick={()=>void refresh()}>Retry Library</Button>}/>:<EmptyState icon={tab==="ftp"?CloudUpload:Images} title={tab==="ftp"?"No FTP uploads yet.":"Capture an image from the menu bar."} action={<Button icon={tab==="ftp"?Settings2:Keyboard} onClick={()=>void run(()=>openPreferencesWindow(tab==="ftp"?"uploading":"hotkeys"))}>{tab==="ftp"?"Set Up FTP":"Set Up Shortcuts"}</Button>}/>}</div>
+   <div className="library-preview">{opening&&<div className="library-opening-overlay"><LoadingState>Opening image in Edit</LoadingState></div>}{listing?<LoadingState>Loading library…</LoadingState>:loading?<LoadingState>Loading preview…</LoadingState>:videoPreview?<VideoPreview key={`${videoPreview.id}:${previewRevision}:${current?.revision??""}`} clip={videoPreview} document={videoPreviewDocument}/>:preview?<LibraryImagePreview key={selected??preview.id} image={preview} name={current?.name??"Selected image"} liveText={liveText&&viewActive} onLiveTextState={setLiveTextState} onLiveTextError={message=>{setLiveText(false);setLiveTextState("idle");setError(message);}}/>:current?<EmptyState icon={ImageOff} title="This preview is unavailable."/>:rows.length?<EmptyState icon={Images} title="Select an image."/>:listError?<EmptyState icon={ImageOff} title="Refresh to load your library." action={<Button icon={RefreshCw} onClick={()=>void refresh()}>Retry Library</Button>}/>:<EmptyState icon={tab==="ftp"?CloudUpload:Images} title={tab==="ftp"?"No FTP uploads yet.":"Capture an image from the menu bar."} action={<Button icon={tab==="ftp"?Settings2:Keyboard} onClick={()=>void run(()=>openPreferencesWindow(tab==="ftp"?"uploading":"hotkeys"))}>{tab==="ftp"?"Set Up FTP":"Set Up Shortcuts"}</Button>}/>}</div>
    {current&&<footer className="library-metadata"><div>{current.upload?<><strong className="status-badge" data-tone={uploadTone(current.upload.status)}>{current.upload.status}</strong><output title={current.upload.remotePath}>{current.upload.remotePath}</output>{current.upload.error&&<p role="alert" title={current.upload.error}>{current.upload.error}</p>}</>:<span>Captured {dateFormatter.format(new Date(current.time))} · Local cache</span>}</div>{current.upload&&["failed","pending"].includes(current.upload.status)&&<div className="library-detail-actions" role="group" aria-label="Image actions"><Button icon={RotateCw} variant="outline" size="sm" disabled={busy} onClick={()=>void run(()=>startFtpUpload(current.id),"ftp")}>Retry upload</Button></div>}</footer>}
   </section>
  <AlertDialog open={pendingDelete.length>0} onOpenChange={open=>{if(!open)setPendingDelete([]);}}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Delete image from FTP?</AlertDialogTitle><AlertDialogDescription>Permanently delete {pendingDelete.length===1?pendingDelete[0]?.upload?.remotePath:`${pendingDelete.length} images`} from FTP?</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction data-variant="destructive" onClick={()=>{void run(()=>removeSelection(true));}}>Delete permanently</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>

@@ -6,3 +6,8 @@ export function openingEditorScale(width:number,height:number,referenceWidth:num
  const preset=initialEditorZoom(width,height,referenceWidth,referenceHeight),fit=Math.min(viewportWidth/width,viewportHeight/height);
  return Math.min(preset,fit<1?.8:1,fit);
 }
+
+/** The shared window follows the screen; its image opens at actual size or exact Fit. */
+export function containedEditorScale(width:number,height:number,viewportWidth:number,viewportHeight:number){
+ return Math.min(1,viewportWidth/width,viewportHeight/height);
+}

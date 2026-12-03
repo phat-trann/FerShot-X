@@ -1,4 +1,4 @@
-# FerShot X 1.6.11
+# FerShot X 2.0.0
 
 Capture, annotate and share screenshots or screen recordings from your Mac’s menu bar. Keep editable Local drafts or upload to your own FTP server and copy a ready-to-share link.
 
@@ -72,7 +72,9 @@ Use **⌘-click** to select individual rows, **Shift-click** to select a range o
 
 ## Settings and shortcuts
 
-Settings opens in a separate window. Changes save automatically; shortcut rows apply as soon as a valid key combination is recorded. Use the inline × to clear a shortcut. **Launch at startup** is available in the installed app.
+Settings → General → Window layout offers **Separate windows** (the current arrangement) or **Single window** (Library/Edit tabs and an in-window Settings panel). The mode is remembered; switching tabs keeps the current edits and undo history. Single window opens at 80% of the active display work area. Images open at 100% when they fit, otherwise at Fit; the zoom popup offers both Fit and 100%.
+
+Changes save automatically; shortcut rows apply as soon as a valid key combination is recorded. Use the inline × to clear a shortcut. **Launch at startup** is available in the installed app.
 
 | Shortcut | Action |
 | --- | --- |
@@ -115,4 +117,4 @@ No placeholder screenshots are displayed until these files are supplied.
 
 ## Development and release notes
 
-See [development instructions](docs/DEVELOPMENT.md), [1.6.11 release notes](docs/releases/1.6.11.md) and [updater configuration](docs/releases/UPDATES.md). UI conventions are documented in the [interface system](docs/design/INTERFACE.md). Third-party notices are in [docs/third-party](docs/third-party).
+See [development instructions](docs/DEVELOPMENT.md), [2.0.0 release notes](docs/releases/2.0.0.md) and [updater configuration](docs/releases/UPDATES.md). UI conventions are documented in the [interface system](docs/design/INTERFACE.md). Third-party notices are in [docs/third-party](docs/third-party).

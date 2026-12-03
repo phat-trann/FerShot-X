@@ -1,6 +1,6 @@
 # Agent instructions
 
-FerShot X is a macOS menu-bar screenshot, recording and upload app: Tauri 2 + Rust backend, React/TypeScript/Vite frontend. Windows: Library (`/`), Edit (`?editor`), Settings (`?preferences`). User guide: [README.md](README.md); setup and checks: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+FerShot X is a macOS menu-bar screenshot, recording and upload app: Tauri 2 + Rust backend, React/TypeScript/Vite frontend. Window entry points: Library (`/`), Edit (`?editor`), Settings (`?preferences`). Version 2.0 supports Separate windows or a Unified main window with Library/Edit tabs and a Settings panel. User guide: [README.md](README.md); setup and checks: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 Reply to the user in their language; write code, comments and Markdown in English. Prefix shell commands with `rtk` (`rtk proxy` for exact output).
 
@@ -22,6 +22,7 @@ Reply to the user in their language; write code, comments and Markdown in Englis
 
 - Native code is Rust; Apple frameworks via `objc2` bindings. The only Swift is the VisionKit Live Text bridge in `src-tauri/live-text`.
 - Do not upgrade dependencies or the minimum macOS version unless asked.
+- Preserve `WindowShell` retained editor state across tabs/modes. Inactive panes must not handle document shortcuts, play video or show native Live Text. Library commands on `main` require Unified mode; captures remain main-only.
 - UI controls come from `src/components/ui`; tokens live in `src/styles/tokens.css`. Follow [docs/design/INTERFACE.md](docs/design/INTERFACE.md), [MACOS.md](docs/design/MACOS.md) and [VIDEO.md](docs/design/VIDEO.md). Fixed dark theme, accent `#257EFE`.
 - Diagnostics are error-only, bounded and enum-only: never log payloads, messages, image/text content, URLs, paths or credentials (see [docs/DIAGNOSTICS.md](docs/DIAGNOSTICS.md)). A new Tauri command needs an entry in `src/platform/diagnostic-operations.json`.
 - No fake success: saves, uploads, deletions and shortcut changes report real completion or failure. Remote FTP deletion always asks for confirmation.

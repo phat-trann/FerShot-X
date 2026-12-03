@@ -30,3 +30,13 @@ test("the upload action shares the source tab row",async({page})=>{
  expect(Math.abs((button.y+button.height/2)-(tabs.y+tabs.height/2))).toBeLessThan(2);expect(button.x).toBeGreaterThan(tabs.x+tabs.width);
  await page.screenshot({path:"artifacts/review-2.0/upload-files.png"});
 });
+test("FTP rows mark command-line uploads with a CLI badge and leave others unmarked",async({page})=>{
+ await mock(page);await page.addInitScript(()=>{const w=window as any,now=Date.now();
+  w.__FTP__=[{id:"901-1",sourceId:"cli-abc",name:"test-shot.png",remotePath:"/s/2612/test-shot.png",url:"https://example.invalid/s/test-shot.png",status:"success",createdAt:now,updatedAt:now},
+   {id:"902-1",sourceId:"local-1",name:"Capture.png",remotePath:"/s/2612/capture.png",url:"https://example.invalid/s/capture.png",status:"success",createdAt:now-1000,updatedAt:now-1000}];});
+ await page.setViewportSize({width:900,height:620});await page.goto("/");
+ const cli=page.getByRole("option").filter({hasText:"test-shot.png"}),normal=page.getByRole("option").filter({hasText:"Capture.png"});
+ await expect(cli.locator(".library-source-badge")).toHaveText("CLI");await expect(cli.locator(".library-source-badge")).toHaveAttribute("title",/command line/);
+ await expect(normal.locator(".library-source-badge")).toHaveCount(0);
+ await page.screenshot({path:"artifacts/review-2.0/cli-badge.png",clip:{x:0,y:30,width:240,height:200}});
+});

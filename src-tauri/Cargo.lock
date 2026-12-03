@@ -1163,7 +1163,7 @@ dependencies = [
 
 [[package]]
 name = "fershot-x"
-version = "1.6.11"
+version = "2.0.0"
 dependencies = [
  "arboard",
  "base64 0.22.1",

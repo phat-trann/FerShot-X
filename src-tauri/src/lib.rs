@@ -20,6 +20,7 @@ mod effects;
 mod reopen_policy;
 mod lifecycle;
 mod library_window;
+mod window_layout;
 mod shortcuts;
 mod desktop_menu;
 mod menu_bar;
@@ -39,6 +40,7 @@ pub fn run() {
         .manage(recording::RecordingStore::default())
         .manage(updates::UpdateStore::default())
         .manage(automatic_capture::StopState::default())
+        .manage(window_layout::LayoutStore::default())
         .manage(library_window::EditorInbox::default())
         .manage(library_window::TextCaptureInbox::default())
         .manage(diagnostics::DiagnosticStore::default())
@@ -55,6 +57,7 @@ pub fn run() {
             diagnostics::install_failure_diagnostics(_app.handle());
             active_window::install();
             if shortcuts::restore(_app.handle()).is_err(){diagnostics::record(_app.handle(),diagnostics::Area::Settings,diagnostics::Event::Failed,diagnostics::Code::SettingsFailed);}
+            if window_layout::restore(_app.handle()).is_err(){diagnostics::technical(_app.handle(),"read_window_layout",diagnostics::Stage::WindowRestore,0);}
             lifecycle::setup_main(_app.handle())?;
             diagnostics::start_cleanup(_app.handle());
             diagnostics::record(_app.handle(),diagnostics::Area::App,diagnostics::Event::Started,diagnostics::Code::None);
@@ -74,6 +77,10 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(shortcuts::on_shortcut).build())
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
+            window_layout::read_window_layout,
+            window_layout::set_window_layout,
+            window_layout::select_window_view,
+            window_layout::close_settings_panel,
             updates::updater_configuration,
             updates::read_update_state,
             updates::request_update,

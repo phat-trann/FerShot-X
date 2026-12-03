@@ -9,6 +9,16 @@ export async function mock(page:Page){await page.context().addInitScript(({png})
  owner.__FTP__??=[{id:"123-1",sourceId:"uploaded-source",name:"Shared.png",remotePath:"/images/frozen.png",url:"https://example.invalid/images/frozen.png",status:"failed",createdAt:now,updatedAt:now,error:"Connection failed",errorCode:"ftp_connection"}];
  host.__TAURI_INTERNALS__={transformCallback:(fn:any)=>{const id=++seq;callbacks.set(id,fn);return id;},unregisterCallback:(id:number)=>callbacks.delete(id),invoke:async(command:string,args:any={})=>{
  owner.__CALLS__.push({command,args});
+ const layout=()=>owner.__LAYOUT__??{mode:"separate",view:"library",settingsTab:null,revision:0};
+ const layoutChange=(patch:any)=>{owner.__LAYOUT__={...layout(),...patch,revision:layout().revision+1};host.__EMIT__("fershot-window-layout",owner.__LAYOUT__);return structuredClone(owner.__LAYOUT__);};
+ if(command==="read_window_layout")return structuredClone(layout());
+ if(command==="set_window_layout"){if(host.__FAIL_LAYOUT__)throw {code:"settings_failed",message:"Synthetic layout write failure"};return layoutChange({mode:args.mode,settingsTab:args.mode==="unified"?"general":null});}
+ if(command==="select_window_view"){layoutChange({view:args.view,settingsTab:null});return;}
+ if(command==="close_settings_panel"){layoutChange({settingsTab:null});return;}
+ if(command==="open_preferences_window"&&layout().mode==="unified"){layoutChange({settingsTab:args.tab??"general"});host.__EMIT__("fershot-preferences-tab",args.tab??"general");return;}
+ if(command==="preview_captured_text"&&layout().mode==="unified"){owner.__TEXT_CAPTURE__=args.id;layoutChange({view:"library",settingsTab:null});host.__EMIT__("fershot-text-captured");return;}
+ if(command==="take_text_capture"){const id=owner.__TEXT_CAPTURE__??null;owner.__TEXT_CAPTURE__=null;return id;}
+
  if(command==="read_recording_settings")return owner.__RECORDING_SETTINGS__??{systemAudio:false,microphone:false,recordPointer:true};
  if(command==="save_recording_settings"){owner.__RECORDING_SETTINGS__=args.value;return args.value;}
  if(command==="read_recording_status")return owner.__RECORDING_STATUS__??{phase:"idle",elapsedMs:0};
@@ -17,7 +27,7 @@ export async function mock(page:Page){await page.context().addInitScript(({png})
  if(command==="recording_document")return owner.__VIDEO_DOCS__?.[args.id];
  if(command==="recording_save_draft"){owner.__VIDEO_DOCS__[args.id].draft=structuredClone(args.draft);return;}
  if(command==="recording_remove"){owner.__VIDEOS__=(owner.__VIDEOS__??[]).filter((x:any)=>x.id!==args.id);delete owner.__VIDEO_DOCS__?.[args.id];return;}
- if(command==="recording_edit"){owner.__VIDEO_INBOX__??=[];owner.__VIDEO_INBOX__.push(args);const edit=window.open("?editor","fershot-editor","popup,width=1180,height=780");owner.__EDITOR__=edit;if(edit)setTimeout(()=>edit.__EMIT__?.("fershot-video-open"),200);return;}
+ if(command==="recording_edit"){owner.__VIDEO_INBOX__??=[];owner.__VIDEO_INBOX__.push(args);if(layout().mode==="unified"){host.__EMIT__("fershot-video-open");return;}const edit=window.open("?editor","fershot-editor","popup,width=1180,height=780");owner.__EDITOR__=edit;if(edit)setTimeout(()=>edit.__EMIT__?.("fershot-video-open"),200);return;}
  if(command==="recording_copy")return;
  if(command==="recording_save")return !host.__CANCEL_SAVE__;
  if(command==="read_scroll_preferences")return {speed:Number(localStorage.getItem("synthetic-scroll-speed")??3)};
@@ -26,14 +36,15 @@ export async function mock(page:Page){await page.context().addInitScript(({png})
  if(command==="plugin:event|listen"){const id=++seq;subs.set(id,args);return id;}if(command==="plugin:event|unlisten"){subs.delete(args.eventId);return;}
  if(command==="get_shortcuts"||command==="load_saved_shortcuts"){const empty=Object.fromEntries(["capture-fullscreen","capture-area","capture-window","capture-active-window","capture-repeat-region","capture-scrolling","ocr-capture","show-workspace"].map(id=>[id,null]));return {bindings:(command==="get_shortcuts"?owner.__ACTIVE_SHORTCUTS__:owner.__SAVED_SHORTCUTS__)??empty,faulted:false,restorationFailed:false};}
  if(command==="configure_shortcuts"){owner.__ACTIVE_SHORTCUTS__={...args.bindings};owner.__SAVED_SHORTCUTS__={...args.bindings};return {bindings:args.bindings,faulted:false};}
+ if(command==="read_export_destination")return {folderLabel:null,basename:"Capture"};
  if(command==="read_capture_upload_mode")return !!host.__AUTO_UPLOAD__;
  if(command==="local_cache_list")return structuredClone(owner.__LOCAL__);if(command==="ftp_list")return structuredClone(owner.__FTP__);
  if(command==="library_thumbnail")return image;
  if(command==="library_image"){if(host.__MISSING_PREVIEW__)throw {code:"cache_failed",message:"Retained preview is missing"};if(host.__DELAY_PREVIEW__&&args.id==="local-1")await new Promise(r=>setTimeout(r,250));return {name:args.id==="local-1"?"Design.png":args.id==="local-2"?"Notes.png":"Shared.png",image};}
- if(command==="edit_library_image"){owner.__INBOX__.push({requestId:args.requestId,...(args.kind==="local"&&owner.__DRAFTS__?.[args.id]?{...owner.__DRAFTS__[args.id],localId:args.id}:{name:args.kind==="ftp"?"Shared.png":"Design.png",image,localId:args.kind==="local"?args.id:undefined})});const edit=window.open("?editor","fershot-editor","popup,width=1180,height=780");owner.__EDITOR__=edit;if(edit)setTimeout(()=>edit.__EMIT__?.("fershot-editor-image"),200);return;}
+ if(command==="edit_library_image"){owner.__INBOX__.push({requestId:args.requestId,...(args.kind==="local"&&owner.__DRAFTS__?.[args.id]?{...owner.__DRAFTS__[args.id],localId:args.id}:{name:args.kind==="ftp"?"Shared.png":"Design.png",image,localId:args.kind==="local"?args.id:undefined})});if(layout().mode==="unified"){host.__EMIT__("fershot-editor-image");return;}const edit=window.open("?editor","fershot-editor","popup,width=1180,height=780");owner.__EDITOR__=edit;if(edit)setTimeout(()=>edit.__EMIT__?.("fershot-editor-image"),200);return;}
  if(command==="open_image_dialog")return host.__OPEN_FILE__?{name:"Added.png",mimeType:"image/png",base64:host.__ADDED_PNG__??png}:null;
- if(command==="present_editor"){try{await host.__TAURI_INTERNALS__.invoke("fit_editor_window",{width:args.width,height:args.height});}catch(error){if((error as any)?.code!=="window_failed")throw error;}return host.__TAURI_INTERNALS__.invoke("show_editor",args.requestId?{requestId:args.requestId}:{});}
- if(command==="show_editor"){if(args.requestId)owner.__EMIT__?.("fershot-editor-open-result",{requestId:args.requestId,success:true});return;}
+ if(command==="present_editor"){if(layout().mode==="unified"){layoutChange({view:"edit",settingsTab:null});if(args.requestId)host.__EMIT__("fershot-editor-open-result",{requestId:args.requestId,success:true});return;}try{await host.__TAURI_INTERNALS__.invoke("fit_editor_window",{width:args.width,height:args.height});}catch(error){if((error as any)?.code!=="window_failed")throw error;}return host.__TAURI_INTERNALS__.invoke("show_editor",args.requestId?{requestId:args.requestId}:{});}
+ if(command==="show_editor"){if(layout().mode==="unified")layoutChange({view:"edit",settingsTab:null});if(args.requestId)owner.__EMIT__?.("fershot-editor-open-result",{requestId:args.requestId,success:true});return;}
  if(command==="take_editor_image")return owner.__INBOX__.shift()??null;
  if(command==="load_application_preferences")return {postCaptureBehavior:"open-editor",defaultZoomPercent:100,keepEditorAlwaysOnTop:false,showSystemNotifications:true,launchAtLogin:false,showInMenuBar:true,baseSettings:{saveFormat:"png",jpegQuality:90,downscaleRetina:false,showPreview:true}};
  if(command==="load_preferences")return {saveFormat:"png",jpegQuality:90,downscaleRetina:false,showPreview:true};

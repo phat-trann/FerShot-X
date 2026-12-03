@@ -1,6 +1,7 @@
 import { LoadingState } from "./components/ui/content-state";
-import { openingEditorScale } from "./features/editor/konva/zoom";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {WindowLayoutContext} from "./window-context";
+import { openingEditorScale,containedEditorScale } from "./features/editor/konva/zoom";
+import { useContext,useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Annotation } from "./contracts/editor";
 import type { ImageDocument } from "./contracts/media";
 import { KonvaWorkbench } from "./features/editor/konva/KonvaWorkbench";
@@ -19,6 +20,7 @@ export function WorkspaceEditor({ onPrepared,onReady,onLoadError,image, annotati
   onSelectDrawing?: () => void;
   onAdvancedChange: (id: string, items: readonly AdvancedEditorItem[]) => void;
 }) {
+  const unified=useContext(WindowLayoutContext)?.state.mode==="unified";
   const host = useRef<HTMLDivElement>(null);
   const [readyId,setReadyId]=useState<string|null>(null),[failedId,setFailedId]=useState<string|null>(null);
   const preparedCallback=useRef(onPrepared);preparedCallback.current=onPrepared;
@@ -50,7 +52,7 @@ export function WorkspaceEditor({ onPrepared,onReady,onLoadError,image, annotati
       const height = bounds.height - padY;
       if (width > 20 && height > 20 && image.width > 0 && image.height > 0) {
         // Do not compare against the compact window already resized around this image.
-        setFit(openingEditorScale(image.width,image.height,window.screen.availWidth||innerWidth,window.screen.availHeight||innerHeight,width,height));
+        setFit(unified?containedEditorScale(image.width,image.height,width,height):openingEditorScale(image.width,image.height,window.screen.availWidth||innerWidth,window.screen.availHeight||innerHeight,width,height));
         onFitChange(Math.min(1,width/image.width,height/image.height));
       }
     };
@@ -58,7 +60,7 @@ export function WorkspaceEditor({ onPrepared,onReady,onLoadError,image, annotati
     observer.observe(stage);
     measure();
     return () => observer.disconnect();
-  }, [image.width, image.height, active]);
+  }, [image.width, image.height, active, unified]);
   const zoomAnchor=useRef<{x:number;y:number;clientX:number;clientY:number}|null>(null);
   const offset=useRef({x:0,y:0});
   const cameraImage=useRef(image.id);

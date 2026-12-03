@@ -64,13 +64,14 @@ test("a capture shortcut dropped while another capture runs is logged with its r
 test("an Edit presentation that never finished is reported with the step it was waiting for",async({page})=>{
  await mock(page);await page.addInitScript(()=>{
   const w=window as any,invoke=w.__TAURI_INTERNALS__.invoke;
-  w.__TAURI_INTERNALS__.invoke=async(command:string,args:any)=>{if(command==="fit_editor_window"){w.__CALLS__.push({command,args});return new Promise(()=>{});}return invoke(command,args);};
+  w.__TAURI_INTERNALS__.invoke=async(command:string,args:any)=>{if(command==="present_editor"){w.__CALLS__.push({command,args});return new Promise(()=>{});}return invoke(command,args);};
  });await page.goto("/?editor");
  await expect.poll(async()=>(await calls(page,"plugin:event|listen")).some((call:any)=>call.args.event==="fershot-global-action")).toBe(true);
  await page.evaluate(()=>(window as any).__EMIT__("fershot-global-action","capture-area"));
- await expect.poll(async()=>(await calls(page,"fit_editor_window")).length).toBe(1);
+ await expect.poll(async()=>(await calls(page,"present_editor")).length).toBe(1);
  expect(await calls(page,"show_editor")).toHaveLength(0);
- // The next capture start reports the stalled one even if throttled timers never ran.
+ // The renderer now waits on one native size/show transaction, not separate geometry IPC.
+ // The next capture start reports that transaction even if throttled timers never ran.
  await page.evaluate(()=>(window as any).__EMIT__("fershot-global-action","capture-area"));
- await expect.poll(()=>diagnostics(page,"capture_present_stalled")).toEqual([expect.objectContaining({code:"window_failed",stage:"window_geometry"})]);
+ await expect.poll(()=>diagnostics(page,"capture_present_stalled")).toEqual([expect.objectContaining({code:"window_failed",stage:"window_show"})]);
 });

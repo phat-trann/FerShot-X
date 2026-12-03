@@ -16,21 +16,33 @@ pub async fn preview_captured_text(id:String,window:tauri::WebviewWindow,app:tau
   *app.state::<TextCaptureInbox>().0.lock().map_err(|_|NativeError::new("busy","Library is busy."))?=Some(id);
   // Wake the retained WebKit window before delivering its selection/analysis request.
   // Leave the inbox intact if showing fails so a later Library open can recover it.
-  reveal_text_capture(||show(&app,LABEL),||{let _=app.emit_to(LABEL,"fershot-text-captured",());})
+  reveal_text_capture(||show(&app,LABEL),||{let _=app.emit_to(crate::window_layout::library_host(&app),"fershot-text-captured",());})
  }).await.map_err(|_|NativeError::new("worker_failed","Opening Library stopped."))?
 }
 #[tauri::command]
 pub fn take_text_capture(window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<Option<String>,NativeError>{
- require_library(window.label())?;
+ require_library_window(&window)?;
+ if window.label()!=crate::window_layout::library_host(&app){return Ok(None)}
  Ok(app.state::<TextCaptureInbox>().0.lock().map_err(|_|NativeError::new("busy","Library is busy."))?.take())
 }
 #[derive(Clone,Copy,Deserialize)]#[serde(rename_all="lowercase")]pub enum Kind{Local,Ftp}
 #[derive(Serialize)]#[serde(rename_all="camelCase")]pub struct LibraryImage{pub name:String,pub image:ImagePayload,pub local_id:Option<String>,pub draft:Option<serde_json::Value>,#[serde(skip_serializing_if="Option::is_none")]pub request_id:Option<String>}
 pub fn validate_reader(label:&str)->Result<(),NativeError>{if matches!(label,"main"|"library"){Ok(())}else{Err(NativeError::new("forbidden_window","This operation belongs to Edit or Library."))}}
 pub fn require_library(label:&str)->Result<(),NativeError>{if label==LABEL{Ok(())}else{Err(NativeError::new("forbidden_window","This operation belongs to Library."))}}
+pub fn require_library_window(window:&tauri::WebviewWindow)->Result<(),NativeError>{
+ let mode=if crate::window_layout::unified(window.app_handle()){crate::window_layout::Mode::Unified}else{crate::window_layout::Mode::Separate};
+ if crate::window_layout::library_allowed(mode,window.label()){Ok(())}else{require_library(window.label())}
+}
+pub fn emit_library<T:Serialize+Clone>(app:&tauri::AppHandle,event:&str,payload:T){
+ for label in ["library","main"]{let _=app.emit_to(label,event,payload.clone());}
+}
 pub fn show(app:&tauri::AppHandle,label:&str)->Result<(),NativeError>{show_with_placement(app,label,true)}
-fn show_with_placement(app:&tauri::AppHandle,label:&str,place:bool)->Result<(),NativeError>{let w=app.get_webview_window(label).ok_or_else(||NativeError::new("window_failed","The requested window is unavailable."))?;let other=if label=="main"{Some("library")}else if label=="library"{Some("main")}else{None};let previous=other.and_then(|label|app.get_webview_window(label)).filter(|window|window.is_visible().unwrap_or(false));if let Some(ref window)=previous{window.hide().map_err(|_|NativeError::new("window_failed","The other view could not be hidden."))?;}let result=if place{crate::lifecycle::bring_to_front(&w)}else{w.unminimize().and_then(|_|w.show()).and_then(|_|w.set_focus())};if result.is_err(){let _=w.hide();if let Some(window)=previous{let _=window.show();}}result.map_err(|_|NativeError::new("window_failed","The window could not be shown."))}
-#[tauri::command]pub fn show_editor(request_id:Option<String>,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<(),NativeError>{crate::imaging::validate_window_label(window.label())?;let result=show(&app,"main");if let Some(id)=request_id.filter(|id|valid_request_id(id)){let _=app.emit_to(LABEL,"fershot-editor-open-result",serde_json::json!({"requestId":id,"success":result.is_ok()}));}result}
+fn show_with_placement(app:&tauri::AppHandle,label:&str,place:bool)->Result<(),NativeError>{
+ let view=if label==LABEL{crate::window_layout::View::Library}else{crate::window_layout::View::Edit};
+ crate::window_layout::select(app,view)?;
+ let label=if crate::window_layout::unified(app){"main"}else{label};
+ let w=app.get_webview_window(label).ok_or_else(||NativeError::new("window_failed","The requested window is unavailable."))?;let other=if label=="main"{Some("library")}else if label=="library"{Some("main")}else{None};let previous=other.and_then(|label|app.get_webview_window(label)).filter(|window|window.is_visible().unwrap_or(false));if let Some(ref window)=previous{window.hide().map_err(|_|NativeError::new("window_failed","The other view could not be hidden."))?;}let result=if place||crate::window_layout::unified(app){crate::lifecycle::bring_to_front(&w)}else{w.unminimize().and_then(|_|w.show()).and_then(|_|w.set_focus())};if result.is_err(){let _=w.hide();if let Some(window)=previous{let _=window.show();}}result.map_err(|_|NativeError::new("window_failed","The window could not be shown."))}
+#[tauri::command]pub fn show_editor(request_id:Option<String>,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<(),NativeError>{crate::imaging::validate_window_label(window.label())?;let result=show(&app,"main");if let Some(id)=request_id.filter(|id|valid_request_id(id)){emit_library(&app,"fershot-editor-open-result",serde_json::json!({"requestId":id,"success":result.is_ok()}));}result}
 // Keep sizing and showing in native code so hidden WebKit never gates an IPC reply on a paint.
 fn finish_editor_presentation(fit:Result<(),NativeError>,show:impl FnOnce()->Result<(),NativeError>)->Result<(),NativeError>{
  if let Err(error)=fit{if error.code!="window_failed"{return Err(error);}}show()
@@ -39,17 +51,17 @@ fn finish_editor_presentation(fit:Result<(),NativeError>,show:impl FnOnce()->Res
 pub fn present_editor(width:u32,height:u32,request_id:Option<String>,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<(),NativeError>{
  crate::imaging::validate_window_label(window.label())?;
  let result=finish_editor_presentation(fit_editor_window(width,height,None,window.clone()),||show_with_placement(&app,"main",false));
- if let Some(id)=request_id.filter(|id|valid_request_id(id)){let _=app.emit_to(LABEL,"fershot-editor-open-result",serde_json::json!({"requestId":id,"success":result.is_ok()}));}
+ if let Some(id)=request_id.filter(|id|valid_request_id(id)){emit_library(&app,"fershot-editor-open-result",serde_json::json!({"requestId":id,"success":result.is_ok()}));}
  result
 }
 fn valid_request_id(id:&str)->bool{!id.is_empty()&&id.len()<=64&&id.bytes().all(|c|c.is_ascii_alphanumeric()||c==b'-')}
 fn read(app:&tauri::AppHandle,kind:Kind,id:&str)->Result<LibraryImage,NativeError>{let(name,image,local_id,draft)=match kind{Kind::Local=>{let(name,image,draft)=crate::local_cache::library_snapshot(app,id)?;(name,image,Some(id.to_owned()),draft)},Kind::Ftp=>{let(name,image)=crate::ftp::library_image(app,id)?;(name,image,None,None)}};Ok(LibraryImage{name,image,local_id,draft,request_id:None})}
-#[tauri::command]pub async fn library_image(kind:Kind,id:String,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<LibraryImage,NativeError>{require_library(window.label())?;tauri::async_runtime::spawn_blocking(move||read(&app,kind,&id)).await.map_err(|_|NativeError::new("worker_failed","Library loading stopped."))?}
+#[tauri::command]pub async fn library_image(kind:Kind,id:String,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<LibraryImage,NativeError>{require_library_window(&window)?;tauri::async_runtime::spawn_blocking(move||read(&app,kind,&id)).await.map_err(|_|NativeError::new("worker_failed","Library loading stopped."))?}
 #[tauri::command]pub async fn library_thumbnail(kind:Kind,id:String,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<ImagePayload,NativeError>{
- require_library(window.label())?;tauri::async_runtime::spawn_blocking(move||match kind{Kind::Ftp=>crate::ftp::thumbnail(&app,&id),Kind::Local=>crate::local_cache::library_thumbnail(&app,&id)}).await.map_err(|_|NativeError::new("worker_failed","Thumbnail loading stopped."))?
+ require_library_window(&window)?;tauri::async_runtime::spawn_blocking(move||match kind{Kind::Ftp=>crate::ftp::thumbnail(&app,&id),Kind::Local=>crate::local_cache::library_thumbnail(&app,&id)}).await.map_err(|_|NativeError::new("worker_failed","Thumbnail loading stopped."))?
 }
 #[tauri::command]pub async fn edit_library_image(kind:Kind,id:String,request_id:Option<String>,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<(),NativeError>{
- require_library(window.label())?;if request_id.as_deref().is_some_and(|id|!valid_request_id(id)){return Err(NativeError::new("invalid_input","Invalid Edit request."))}tauri::async_runtime::spawn_blocking(move||{let mut image=read(&app,kind,&id)?;image.request_id=request_id;{let inbox=app.state::<EditorInbox>();let mut queue=inbox.0.lock().map_err(|_|NativeError::new("busy","Editor inbox unavailable."))?;if queue.len()>=4{return Err(NativeError::new("busy","Finish opening the pending images first."))}queue.push_back(image);}let _=app.emit_to("main","fershot-editor-image",());Ok(())}).await.map_err(|_|NativeError::new("worker_failed","Opening Edit stopped."))?
+ require_library_window(&window)?;if request_id.as_deref().is_some_and(|id|!valid_request_id(id)){return Err(NativeError::new("invalid_input","Invalid Edit request."))}tauri::async_runtime::spawn_blocking(move||{let mut image=read(&app,kind,&id)?;image.request_id=request_id;{let inbox=app.state::<EditorInbox>();let mut queue=inbox.0.lock().map_err(|_|NativeError::new("busy","Editor inbox unavailable."))?;if queue.len()>=4{return Err(NativeError::new("busy","Finish opening the pending images first."))}queue.push_back(image);}let _=app.emit_to("main","fershot-editor-image",());Ok(())}).await.map_err(|_|NativeError::new("worker_failed","Opening Edit stopped."))?
 }
 #[tauri::command]pub fn take_editor_image(window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<Option<LibraryImage>,NativeError>{crate::imaging::validate_window_label(window.label())?;let state=app.state::<EditorInbox>();let mut queue=state.0.lock().map_err(|_|NativeError::new("busy","Editor inbox unavailable."))?;Ok(queue.pop_front())}
 #[cfg(test)]mod tests{#[test]fn library_does_not_receive_capture_or_settings_privileges(){assert!(super::validate_reader("library").is_ok());assert!(super::require_library("main").is_err());assert!(super::validate_reader("preferences").is_err());assert!(crate::imaging::validate_window_label("library").is_err());assert!(super::validate_reader("pin-1").is_err());}}
@@ -59,6 +71,8 @@ pub fn editor_size(image:(u32,u32),available:(f64,f64))->(f64,f64){
 }
 #[tauri::command]pub fn fit_editor_window(width:u32,height:u32,video:Option<bool>,window:tauri::WebviewWindow)->Result<(),NativeError>{
  crate::imaging::validate_window_label(window.label())?;if width==0||height==0||width>16384||height>16384{return Err(NativeError::new("invalid_input","Invalid image dimensions."))}
+ crate::window_layout::remember_editor_geometry(window.app_handle(),width,height,video.unwrap_or(false))?;
+ if crate::window_layout::unified(window.app_handle()){return Ok(())}
  let result=(|| {
  // Resolve the user's active display, not the hidden editor's stale monitor.
  let monitor=crate::lifecycle::active_monitor(&window).map_err(|_|NativeError::new("window_failed","Move the pointer onto the display where Edit should open."))?;
@@ -84,7 +98,7 @@ pub fn editor_size(image:(u32,u32),available:(f64,f64))->(f64,f64){
 // Library receives a narrowly scoped clipboard command, never Edit's image commands.
 #[tauri::command]
 pub async fn copy_library_images(images:Vec<String>,window:tauri::WebviewWindow,app:tauri::AppHandle,jobs:tauri::State<'_,crate::imaging::NativeJobs>)->Result<(),NativeError>{
- require_library(window.label())?;
+ require_library_window(&window)?;
  if images.is_empty()||images.len()>32||images.iter().map(String::len).sum::<usize>()>64*1024*1024{return Err(NativeError::new("clipboard_limit","Select fewer images to copy."))}
  let guard=jobs.acquire()?;
  tauri::async_runtime::spawn_blocking(move||{let _guard=guard;

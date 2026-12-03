@@ -173,6 +173,7 @@ pub fn on_shortcut(app: &tauri::AppHandle, shortcut: &Shortcut, event: ShortcutE
     }
     let action = store.config.lock().ok().and_then(|config| config.as_ref().filter(|state| !state.faulted)
         .and_then(|state| state.parsed.iter().find(|(_, key)| key == shortcut).map(|(action, _)| action.clone())));
+    if crate::window_layout::settings_open(app)&&app.get_webview_window("main").is_some_and(|w|w.is_focused().unwrap_or(false)){return;}
     if app.get_webview_window("preferences").is_some_and(|w|w.is_focused().unwrap_or(false)) { return; }
     if let Some(action) = action { dispatch_action(app,&action,false); }
 }

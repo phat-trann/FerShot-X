@@ -141,10 +141,13 @@ pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
         if matches!(event, tauri::WindowEvent::Destroyed) { crate::active_window::stop(); }
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
             api.prevent_close();
+            if window.label()=="main"&&crate::window_layout::settings_open(window.app_handle()) {
+                let _=window.app_handle().emit_to("main","fershot-settings-close-requested",());return;
+            }
             #[cfg(target_os="macos")]
             if window.label()=="library" { library_frame::cancel_pending(); }
             // Closing the view preserves documents, queue and the menu-bar process.
-            if window.label()=="main" {let _=window.app_handle().emit_to("main","fershot-editor-closed",());}
+            if window.label()=="main"&&crate::window_layout::editor_active(window.app_handle()) {let _=window.app_handle().emit_to("main","fershot-editor-closed",());}
             let _ = window.hide();
         }
     }
@@ -185,6 +188,7 @@ pub(crate) fn size_on_active_display(window:&tauri::WebviewWindow,size:tauri::Ph
  let monitor=active_monitor(window)?;let area=monitor.work_area();let(x,y)=center_in_work_area((area.position.x,area.position.y),(area.size.width,area.size.height),(size.width,size.height));window.set_position(tauri::PhysicalPosition::new(x,y))?;window.set_size(size)?;center_on_active_display(window)
 }
 fn reset_open_geometry(window:&tauri::WebviewWindow)->tauri::Result<()>{
+ if window.label()=="main"&&crate::window_layout::unified(window.app_handle()){return size_unified_window(window);}
  #[cfg(not(target_os="macos"))]
  if window.label()=="library"{if window.is_maximized()?{window.unmaximize()?;}let monitor=active_monitor(window)?;let area=monitor.work_area();let(w,h)=proportional_geometry(area.size.width,area.size.height,0.75);window.set_min_size(Some(tauri::LogicalSize::new(800f64.min(w as f64/monitor.scale_factor()),540f64.min(h as f64/monitor.scale_factor()))))?;size_on_active_display(window,tauri::PhysicalSize::new(w,h))?;}
  if window.label()=="preferences"{window.set_resizable(false)?;window.set_maximizable(false)?;if window.is_maximized()?{window.unmaximize()?;}let monitor=active_monitor(window)?;let scale=monitor.scale_factor();size_on_active_display(window,tauri::PhysicalSize::new((532.*scale).round()as u32,(637.*scale).round()as u32))?;}
@@ -212,6 +216,14 @@ fn finish_presentation<E>(geometry:Result<(),E>,require_geometry:bool,show:impl 
  #[test]fn required_geometry_and_show_failures_stop_later_operations(){assert_eq!(super::finish_presentation(Err("display"),true,||panic!("must not show"),||panic!("must not focus")),Err("display"));assert_eq!(super::finish_presentation(Ok(()),false,||Err("show"),||panic!("must not focus")),Err("show"));assert_eq!(super::finish_presentation(Ok(()),false,||Ok(()),||Err("focus")),Err("focus"));}
 }
 
+/// Unified opens use a monitor-based frame, independently of image/video dimensions.
+pub fn unified_geometry(width:u32,height:u32)->(u32,u32){proportional_geometry(width,height,0.8)}
+pub(crate) fn size_unified_window(window:&tauri::WebviewWindow)->tauri::Result<()> {
+ let monitor=active_monitor(window)?;let area=monitor.work_area();
+ let(w,h)=unified_geometry(area.size.width,area.size.height);
+ if window.is_maximized()?{window.unmaximize()?;}
+ size_on_active_display(window,tauri::PhysicalSize::new(w,h))
+}
 pub fn initial_geometry(width:u32,height:u32)->(u32,u32){
     proportional_geometry(width,height,0.8)
 }
@@ -242,6 +254,10 @@ pub fn setup_main(app:&tauri::AppHandle)->tauri::Result<()> {
         apply_material(&main);
     }
     }
+    if crate::window_layout::unified(app) {
+        if let Some(library)=app.get_webview_window("library"){library.hide()?;}
+        if let Some(main)=app.get_webview_window("main"){if size_unified_window(&main).is_err(){crate::diagnostics::technical(app,"window_setup",crate::diagnostics::Stage::WindowGeometry,0);}main.show()?;main.set_focus()?;}
+    } else if let Some(library)=app.get_webview_window("library"){library.show()?;library.set_focus()?;}
     Ok(())
 }
 pub fn apply_material(window:&tauri::WebviewWindow){
@@ -271,6 +287,7 @@ pub fn set_workspace_on_top(window: tauri::WebviewWindow, enabled: bool) -> Resu
  #[test]fn oversized_window_does_not_underflow(){assert_eq!(super::center_in_work_area((-100,20),(800,600),(1000,900)),(-100,20));}
  #[test]fn all_retained_window_sizes_share_the_same_center(){for size in [(532,637),(1152,720),(800,540)]{let(x,y)=super::center_in_work_area((0,24),(1440,876),size);assert!((x as f64+size.0 as f64/2.-720.).abs()<=0.5);assert!((y as f64+size.1 as f64/2.-462.).abs()<=0.5);}}
  #[test]fn library_geometry_is_seventy_five_percent_on_every_scale(){assert_eq!(super::proportional_geometry(1440,900,0.75),(1080,675));assert_eq!(super::proportional_geometry(2880,1800,0.75),(2160,1350));}
+ #[test]fn unified_opens_at_eighty_percent_on_both_display_scales(){assert_eq!(super::unified_geometry(1440,900),(1152,720));assert_eq!(super::unified_geometry(2880,1800),(2304,1440));}
  #[test]fn initial_window_is_eighty_percent_in_physical_pixels(){assert_eq!(super::initial_geometry(1440,900),(1152,720));assert_eq!(super::initial_geometry(2880,1800),(2304,1440));}
 }
 

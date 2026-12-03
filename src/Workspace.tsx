@@ -1,3 +1,4 @@
+import {useWindowActive} from "./window-context";
 import { flushSync } from "react-dom";
 import {lazy,Suspense} from "react";
 import type {VideoDocument} from "./features/recording/model";
@@ -55,6 +56,7 @@ const EMPTY_ADVANCED_ITEMS: readonly AdvancedEditorItem[] = Object.freeze([]);
 const EMPTY_ANNOTATIONS: readonly Annotation[] = Object.freeze([]);
 
 export default function Workspace() {
+  const viewActive=useWindowActive();const viewActiveRef=useRef(viewActive);viewActiveRef.current=viewActive;
   const [videoDocument,setVideoDocument]=useState<{document:VideoDocument;requestId?:string;presentation:string;lease:string;queuedUpload?:{id:string;url:string};initialError?:string}|null>(null);
   const videoLease=useRef<string|null>(null);
   function releaseVideo(){const lease=videoLease.current;videoLease.current=null;if(lease)void releaseRecordingEditor(lease).catch(()=>{});}
@@ -330,6 +332,8 @@ export default function Workspace() {
     if(typeof action==="string"&&(action.startsWith("capture-")||action==="ocr-capture"||action==="record-screen"||action==="record-area"))recordDiagnostic("capture","failed",code,{operation:"global_shortcut",stage:"action_ignored"});
   }
   globalAction.current = (action, fromMenu = false) => {
+    if(typeof action==="string"&&["image-copy","image-save","image-upload"].includes(action)&&!viewActiveRef.current)return;
+    if(fromMenu&&document.querySelector('.settings-sheet[data-state="open"]')){window.dispatchEvent(new CustomEvent("fershot-settings-action",{detail:()=>globalAction.current(action,fromMenu)}));return;}
     if(recordingBusy.current&&typeof action==="string"&&(action.startsWith("capture-")||action==="ocr-capture"||action==="record-screen"||action==="record-area")){ignoredAction(action,"recording_failed");return;}
     if(action==="record-screen"||action==="record-area"){if(busyRef.current||scrollActive)return;void operate(async()=>{recordingBusy.current=true;window.dispatchEvent(new Event("fershot-capture-starting"));try{await startRecording(action==="record-area"?"area":"fullscreen");}catch(error){recordingBusy.current=false;window.dispatchEvent(new Event("fershot-editor-presented"));throw error;}},true);return;}
     if(videoDocument&&videoActions.current&&typeof action==="string"&&["image-copy","image-save","image-upload"].includes(action)){if(action==="image-copy")videoActions.current.copy();else if(action==="image-save")videoActions.current.save();else videoActions.current.upload();return;}
@@ -338,7 +342,7 @@ export default function Workspace() {
     if (action === "startup-failed") { setError("Launch at Startup could not be changed. Check Settings and retry."); return; }
     const focused = document.activeElement;
     if (busyRef.current || scrollActive) { ignoredAction(action,"busy"); return; }
-    if (document.querySelector('[aria-modal="true"]')) { ignoredAction(action,"forbidden_window"); return; }
+    if (document.querySelector('[aria-modal="true"]:not([data-state="closed"])')) { ignoredAction(action,"forbidden_window"); return; }
     if (!fromMenu && document.hasFocus() && focused instanceof HTMLElement && (focused.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(focused.tagName))) { ignoredAction(action,"invalid_input"); return; }
     if (action === "capture-fullscreen") capture("fullscreen");
     else if(action==="ocr-capture"){
@@ -476,10 +480,11 @@ export default function Workspace() {
   }
   function insertImage(action:string){if(!image||busyRef.current)return;const target=image.id;void operate(async()=>{if(advancedItems.length+annotations.length>=1024)throw new Error("Remove an element before adding another image.");let added:ImageDocument|null=null;try{if(action==="open-file")added=await openImageDialog();else if(action==="capture-fullscreen"||action==="capture-area"||action==="capture-window"){const mode=action==="capture-fullscreen"?"fullscreen":action==="capture-area"?"area":"window";added=(await captureImageWithScale(mode)).image;if(mode==="area")setHasRepeatArea(await readRepeatAreaAvailable().catch(()=>false));}if(!added)return;const png=await rasterizeDocument(added);if(png.length>12*1024*1024)throw new Error("This image is too large to insert. Resize it first.");if(JSON.stringify(advancedItems).length+png.length>31*1024*1024)throw new Error("This draft has too many image layers. Remove a layer first.");setImageToInsert({id:crypto.randomUUID(),src:`data:image/png;base64,${png}`,width:added.width,height:added.height,target});}finally{if(added)URL.revokeObjectURL(added.src);await showEditor();}});}
   const outputActions=useRef({copy,save,canEscape:true});outputActions.current={copy,save,canEscape:!transformMode&&!effectsOpen};
-  useEffect(()=>{const keydown=(event:KeyboardEvent)=>{const escape=event.key==="Escape";if(event.defaultPrevented||event.altKey||event.repeat||busyRef.current||document.querySelector('[aria-modal="true"],.editor-add-menu,.editor-size-popover,.editor-tool-overflow[open]'))return;if(!escape&&!(event.metaKey||event.ctrlKey))return;const target=event.target as HTMLElement|null;if(target?.closest("input,textarea,select,[contenteditable=true]"))return;const key=event.key.toLowerCase();if(escape){if(!outputActions.current.canEscape)return;event.preventDefault();outputActions.current.copy();}else if(key==="c"){event.preventDefault();outputActions.current.copy();}else if(key==="s"&&event.shiftKey){event.preventDefault();outputActions.current.save();}};document.addEventListener("keydown",keydown);return()=>document.removeEventListener("keydown",keydown);},[]);
+  useEffect(()=>{const keydown=(event:KeyboardEvent)=>{const escape=event.key==="Escape";if(!viewActiveRef.current||event.defaultPrevented||event.altKey||event.repeat||busyRef.current||document.querySelector('[aria-modal="true"],.editor-add-menu,.editor-size-popover,.editor-tool-overflow[open]'))return;if(!escape&&!(event.metaKey||event.ctrlKey))return;const target=event.target as HTMLElement|null;if(target?.closest("input,textarea,select,[contenteditable=true]"))return;const key=event.key.toLowerCase();if(escape){if(!outputActions.current.canEscape)return;event.preventDefault();outputActions.current.copy();}else if(key==="c"){event.preventDefault();outputActions.current.copy();}else if(key==="s"&&event.shiftKey){event.preventDefault();outputActions.current.save();}};document.addEventListener("keydown",keydown);return()=>document.removeEventListener("keydown",keydown);},[]);
   const uploadAction = useRef(upload); uploadAction.current = upload;
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
+      if (!viewActiveRef.current||document.querySelector('[aria-modal="true"]'))return;
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "s" || event.shiftKey || event.altKey || event.isComposing) return;
       event.preventDefault(); if (!event.repeat) {if(videoActions.current)videoActions.current.upload();else uploadAction.current();}
     };
@@ -541,7 +546,7 @@ export default function Workspace() {
     return () => { mounted.current = false; liveImages.current.forEach((item) => URL.revokeObjectURL(item.src));automaticUploads.current.forEach(image=>URL.revokeObjectURL(image.src));automaticUploads.current.clear(); };
   }, []);
 
-  useEffect(()=>{const keydown=(event:KeyboardEvent)=>{if(event.key!=="Tab"||event.shiftKey||event.metaKey||event.ctrlKey||event.altKey||!image||event.repeat)return;const target=event.target as HTMLElement|null;if(target?.closest("input,textarea,select,button,summary,[contenteditable=true],[aria-modal=true]"))return;event.preventDefault();void copyText(pointerColor.getSnapshot()).then(()=>setNotice(`Copied ${pointerColor.getSnapshot()}`)).catch(()=>setError("Color could not be copied."));};window.addEventListener("keydown",keydown);return()=>window.removeEventListener("keydown",keydown);},[image,pointerColor]);
+  useEffect(()=>{const keydown=(event:KeyboardEvent)=>{if(!viewActiveRef.current||event.key!=="Tab"||event.shiftKey||event.metaKey||event.ctrlKey||event.altKey||!image||event.repeat)return;const target=event.target as HTMLElement|null;if(target?.closest("input,textarea,select,button,summary,[contenteditable=true],[aria-modal=true]"))return;event.preventDefault();void copyText(pointerColor.getSnapshot()).then(()=>setNotice(`Copied ${pointerColor.getSnapshot()}`)).catch(()=>setError("Color could not be copied."));};window.addEventListener("keydown",keydown);return()=>window.removeEventListener("keydown",keydown);},[image,pointerColor]);
 
   async function openFiles(files: File[]) {
     if (!files.length || busyRef.current) return;

@@ -1,3 +1,4 @@
+import {useWindowActive} from "../../window-context";
 import {EditorAddImage} from "../../components/EditorAddImage";
 import type {ImageDocument} from "../../contracts/media";
 import {VideoCueArtwork} from "./VideoCueArtwork";
@@ -29,6 +30,7 @@ import {formatTime,cueTimeRange,type VideoDocument,type VideoDraft,type VideoHig
 import "./VideoWorkspace.css";
 export interface VideoActions {flush:()=>Promise<void>;copy:()=>void;save:()=>void;upload:()=>void}
 export default function VideoWorkspace({document:doc,requestId,initialUpload,initialError,onActions,onComplete}:{document:VideoDocument;requestId?:string;initialUpload?:{id:string;url:string};initialError?:string;onActions:(actions:VideoActions|null)=>void;onComplete?:()=>void}){
+ const viewActive=useWindowActive();
  const {clip}=doc;const [draft,setDraft]=useState(()=>withTimeline(doc.draft,doc.clip.durationMs,!!doc.pointer.length,doc.clip.hasAudio!==false)),latest=useRef(draft);latest.current=draft;
  const [busy,setBusy]=useState(false),pending=useRef(false),[error,setError]=useState(initialError??""),[playbackFailed,setPlaybackFailed]=useState(false);const alive=useRef(true);
  const [ready,setReady]=useState(false),[viewport,setViewport]=useState({width:640,height:360});
@@ -40,6 +42,7 @@ export default function VideoWorkspace({document:doc,requestId,initialUpload,ini
  const video=useRef<HTMLVideoElement>(null),surface=useRef<HTMLDivElement>(null),canvas=useRef<Konva.Stage>(null),transformer=useRef<Konva.Transformer>(null),nodes=useRef(new Map<string,Konva.Group>());
  const {audio,time,playing,seek,toggle:play,pause,playbackError,videoVisible}=useVideoPlayback(draft,video);
  const [timelineSelection,setTimelineSelection]=useState<TimelineSelection|null>(null);
+ useEffect(()=>{if(!viewActive)pause();},[viewActive,pause]);
  useEffect(()=>{if(playbackError)setError(playbackError);},[playbackError]);
  const shown=useRef(false),sized=useRef(false);
  const autosave=useSettingsAutosave<VideoDraft>(async value=>{await saveVideoDraft(clip.id,value);},error=>{if(alive.current)setError(error instanceof Error?error.message:"Video draft could not be saved.");});
@@ -83,14 +86,14 @@ export default function VideoWorkspace({document:doc,requestId,initialUpload,ini
  const queuedUpload=useRef<{id:string;url:string}|null>(initialUpload??null);
  const actions=useRef<VideoActions>({flush:()=>Promise.resolve(),copy:()=>{},save:()=>{},upload:()=>{}});actions.current={flush:()=>pending.current?Promise.reject(new Error("Finish the current video operation first.")):autosave.flush(),copy:()=>void output("copy"),save:()=>void output("save"),upload:()=>void output("upload")};
  useEffect(()=>{onActions({flush:()=>actions.current.flush(),copy:()=>actions.current.copy(),save:()=>actions.current.save(),upload:()=>actions.current.upload()});},[onActions]);
- useEffect(()=>{const key=(event:KeyboardEvent)=>{if(event.defaultPrevented||event.repeat||(event.target instanceof Element&&event.target.closest("input,textarea,[contenteditable=true]")))return;const meta=event.metaKey||event.ctrlKey;
+ useEffect(()=>{const key=(event:KeyboardEvent)=>{if(!viewActive||document.querySelector('[aria-modal="true"]')||event.defaultPrevented||event.repeat||(event.target instanceof Element&&event.target.closest("input,textarea,[contenteditable=true]")))return;const meta=event.metaKey||event.ctrlKey;
   if(meta&&["s","c","z"].includes(event.key.toLowerCase())){event.preventDefault();event.stopImmediatePropagation();if(pending.current)return;if(event.key.toLowerCase()==="c")actions.current.copy();else if(event.key.toLowerCase()==="s")event.shiftKey?actions.current.save():actions.current.upload();else undo(event.shiftKey);}
   else if(event.key===" "){event.preventDefault();event.stopImmediatePropagation();play();}else if(event.key==="Escape"){event.preventDefault();event.stopImmediatePropagation();pause();setDrawing(null);setSelected(null);setTool("select");}
   else if(meta&&event.key.toLowerCase()==="b"&&timelineSelection){event.preventDefault();change(splitClip(latest.current,timelineSelection.layerId,timelineSelection.clipId,time));}
   else if(meta&&event.key.toLowerCase()==="d"&&timelineSelection){event.preventDefault();change(duplicateClip(latest.current,timelineSelection.layerId,timelineSelection.clipId));}
   else if(["Delete","Backspace"].includes(event.key)&&timelineSelection){event.preventDefault();change(deleteClip(latest.current,timelineSelection.layerId,timelineSelection.clipId));setTimelineSelection(null);}
   else if(["Delete","Backspace"].includes(event.key)&&selected){event.preventDefault();removeHighlight(selected);}
- };document.addEventListener("keydown",key,true);return()=>document.removeEventListener("keydown",key,true);},[busy,selected,draft,timelineSelection,time]);
+ };document.addEventListener("keydown",key,true);return()=>document.removeEventListener("keydown",key,true);},[viewActive,busy,selected,draft,timelineSelection,time]);
  function point(){const p=canvas.current?.getPointerPosition();return p?{x:Math.max(0,Math.min(1,p.x/width)),y:Math.max(0,Math.min(1,p.y/height))}:null;}
  function startShape(event:Konva.KonvaEventObject<PointerEvent>){if(busy||playing)return;if(tool==="select"){if(event.target===canvas.current)setSelected(null);return;}const target=event.target;if(target.getParent()?.getClassName()==="Transformer"||target.hasName("video-highlight"))return;const p=point();if(p&&tool==="text"){event.evt.preventDefault();setSelected(null);setTextPlacement({x:Math.min(.95,p.x),y:Math.min(.9,p.y),value:"",id:crypto.randomUUID()});return;}if(p){setSelected(null);setDrawing({...p,endX:p.x,endY:p.y});}}
  function finishShape(){if(!drawing)return;const x=Math.min(drawing.x,drawing.endX),y=Math.min(drawing.y,drawing.endY),w=Math.abs(drawing.endX-drawing.x),h=Math.abs(drawing.endY-drawing.y);setDrawing(null);if((tool==="arrow"?Math.hypot(w*width,h*height)<4:w*width<4||h*height<4)||tool==="select"||tool==="text")return;const id=crypto.randomUUID(),{startMs,endMs}=cueTimeRange(time,draft.startMs,draft.endMs);addCue({id,kind:tool,startMs,endMs,x,y,width:Math.min(1-x,Math.max(w,.001)),height:Math.min(1-y,Math.max(h,.001)),color:tool==="cover"?"#000000":color,opacity:tool==="highlight"?.3:1,strokeWidth:3,fontSize:32,reverseX:drawing.x>drawing.endX,reverseY:drawing.y>drawing.endY});}

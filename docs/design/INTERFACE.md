@@ -5,7 +5,10 @@ Apply the macOS design adapter in [MACOS.md](MACOS.md). Installed native behavio
 ## Windows
 
 - Every window opens centered on the work area of the display under the pointer. Library opens at 75% of that area, Video Edit at 80%, Image Edit sizes to the image, and Settings is fixed at 532×637.
-- Only Edit or Library is visible at a time; Settings is independent. Close hides the window; Command-Q quits.
+- Settings → General → Window layout switches between Separate windows (the original three-window arrangement) and Single window (Library/Edit tabs with an in-window Settings panel). Separate is the migration default; only the mode persists across app restarts.
+- In Separate, only Edit or Library is visible at a time; Settings is independent. In Single, the shared window opens centered at 80% of the work area, independent of image/video dimensions; changing tabs or opening the Settings panel keeps the frame. Switching back restores the most recent Edit geometry.
+- Inactive panes stay mounted to preserve image/video edits and undo history; they cannot handle document shortcuts or retain a visible Live Text overlay. Video playback pauses when leaving a pane or opening Settings.
+- Close hides the window; closing Edit also flushes/closes its document and releases video ownership, while tab changes keep the document mounted. Command-Q quits. In Single, Command-W while Settings is open closes that panel after flushing valid settings.
 
 ## Components
 
@@ -99,6 +102,7 @@ UI font tokens never change annotation fonts or exported pixels.
 - Toolbar groups separated by 1px hairline dividers: output | Select | Rectangle, Ellipse, Line, Arrow, Pen | Text, Counter, Highlight | Spotlight, Magnifier, Blur | Undo, Redo, Delete.
 - Status cells show one value line; Pointer Color (Tab), Image Size and Zoom labels live in tool hints. The pointer-color indicator stays circular.
 - Editable color inputs are full-bleed 32×32px squares, no padding, border or rounding.
+- Zoom popover: keep the Fit marker aligned to its slider percentage and offer a 100% action beside it.
 - The selection Transformer is not padded (padding moves anchors off element bounds and changes hit targets).
 - Resize popover: text-only 25/33/50% and 1×/2×/4× presets, 24px controls, proportional dimension fields, one blue Resize action, warning "Can't be undone". No Crop Region, Cancel or close icon; Escape/outside click dismisses without applying. This is the allowed exception to leading icons and 32px geometry.
 - Edit opens on the work area of the display under the pointer.

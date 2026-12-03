@@ -95,5 +95,5 @@
 .library-image-preview[data-pannable=true]{cursor:grab}
 .library-image-preview[data-dragging=true]{cursor:grabbing}
 
-/* Marks FTP uploads made from the command line; ordinary uploads show nothing extra. */
-.library-window .library-source-badge{display:inline-flex;align-items:center;height:14px;margin-right:6px;padding:0 5px;border:.5px solid var(--selection-border);border-radius:4px;background:rgba(255,255,255,.08);color:var(--text-secondary);font:600 9px/1 var(--font-ui);letter-spacing:.04em;vertical-align:1px}
+/* Command-line uploads: the app-accent terminal icon (no background) replaces the gray cloud; ordinary uploads are unchanged. */
+.library-window .library-cli-mark{display:inline-flex;flex:none;color:var(--accent)}

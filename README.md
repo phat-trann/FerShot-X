@@ -1,4 +1,4 @@
-# FerShot X 2.0.5
+# FerShot X 2.0.6
 
 Capture, annotate and share screenshots or screen recordings from your Mac’s menu bar. Keep editable Local drafts or upload to your own FTP server and copy a ready-to-share link.
 
@@ -68,7 +68,7 @@ Scripts and AI agents can upload images and get their URLs back, for example scr
 fershot upload screenshot.png
 ```
 
-prints the public URL (one line per file; `--json` returns per-file results and errors). PNG or JPEG, up to 50 files of 20 MiB each; exit code 0 means every file uploaded. Uploads use your Uploading settings and appear in Library → FTP marked with a **CLI** badge. Settings → CLI also shows a ready-made instruction to give your AI agent.
+prints the public URL (one line per file; `--json` returns per-file results and errors). PNG or JPEG, up to 50 files of 20 MiB each; exit code 0 means every file uploaded. Uploads use your Uploading settings and appear in Library → FTP marked with a blue terminal icon. Settings → CLI also shows a ready-made instruction to give your AI agent.
 
 ## Library
 
@@ -129,4 +129,4 @@ No placeholder screenshots are displayed until these files are supplied.
 
 ## Development and release notes
 
-See [development instructions](docs/DEVELOPMENT.md), [2.0.5 release notes](docs/releases/2.0.5.md) and [updater configuration](docs/releases/UPDATES.md). UI conventions are documented in the [interface system](docs/design/INTERFACE.md). Third-party notices are in [docs/third-party](docs/third-party).
+See [development instructions](docs/DEVELOPMENT.md), [2.0.6 release notes](docs/releases/2.0.6.md) and [updater configuration](docs/releases/UPDATES.md). UI conventions are documented in the [interface system](docs/design/INTERFACE.md). Third-party notices are in [docs/third-party](docs/third-party).

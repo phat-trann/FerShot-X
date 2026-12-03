@@ -48,6 +48,17 @@ pub fn pending_documents(window: tauri::WebviewWindow, store: tauri::State<'_, D
 }
 
 fn read(entry: Entry) -> Result<DocumentBytes, NativeError> {
+    let (bytes, mime_type) = read_raw(&entry)?;
+    Ok(DocumentBytes { name: entry.name, mime_type, base64: STANDARD.encode(bytes) })
+}
+/// A user-selected local image, with the same file-safety checks as Open Image. Returns name, bytes and MIME type.
+pub(crate) fn read_image_path(path: PathBuf) -> Result<(String, Vec<u8>, &'static str), NativeError> {
+    let name = path.file_name().map(|name| name.to_string_lossy().chars().take(240).collect()).unwrap_or_else(|| "Image".into());
+    let entry = Entry { id: "upload-files".into(), name, path };
+    let (bytes, mime) = read_raw(&entry)?;
+    Ok((entry.name, bytes, mime))
+}
+fn read_raw(entry: &Entry) -> Result<(Vec<u8>, &'static str), NativeError> {
     let before = std::fs::symlink_metadata(&entry.path).map_err(error)?;
     if !before.is_file() || before.file_type().is_symlink() || before.len() == 0 || before.len() > MAX_BYTES {
         return Err(error("Choose a regular nonsymlink image file no larger than 20 MiB."));
@@ -68,7 +79,7 @@ fn read(entry: Entry) -> Result<DocumentBytes, NativeError> {
         else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") { "image/gif" }
         else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" { "image/webp" }
         else { return Err(error("Choose a PNG, JPEG, WebP or GIF image.")); };
-    Ok(DocumentBytes { name: entry.name, mime_type, base64: STANDARD.encode(bytes) })
+    Ok((bytes, mime_type))
 }
 
 #[tauri::command]

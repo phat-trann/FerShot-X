@@ -116,6 +116,7 @@ pub fn run() {
             ftp::ftp_save_preview_auth,
             ftp::ftp_save_settings,
             ftp::ftp_enqueue,
+            ftp::ftp_upload_files,
             ftp::ftp_start,
             ftp::ftp_list,
             ftp::ftp_remove,

@@ -190,7 +190,12 @@ pub async fn ftp_enqueue(request:EnqueueRequest,window:tauri::WebviewWindow,app:
         if request.source_id.is_empty() || request.source_id.len()>128 {return Err(fail("Invalid source ID."))}
         let bytes=decode_input(&request.png_base64)?.encode(ExportFormat::Png).map_err(|_|fail("Cannot freeze upload image."))?;
         let source_revision=crate::local_cache::source_revision(&app,&request.source_id);
-        let store=app.state::<FtpStore>();let _lock=store.0.lock().map_err(|_|fail("FTP store unavailable."))?;let dir=root(&app)?;
+        enqueue_png(&app,request.source_id,request.name,bytes,source_revision)
+    }).await.map_err(|_|fail("FTP enqueue worker stopped."))?
+}
+/// Freeze one PNG into the retry cache and queue it with the current destination/naming settings.
+fn enqueue_png(app:&tauri::AppHandle,source_id:String,display_name:String,bytes:Vec<u8>,source_revision:Option<String>)->Result<QueueItem,NativeError>{
+        let store=app.state::<FtpStore>();let _lock=store.0.lock().map_err(|_|fail("FTP store unavailable."))?;let dir=root(app)?;
         let settings=settings_load(&dir)?.ok_or_else(||fail("Configure FTP in Settings before uploading."))?;
         let mut jobs=load(&dir)?;
         if jobs.len()>=256 {return Err(fail("FTP queue is full. Remove old entries first."))}
@@ -202,13 +207,12 @@ pub async fn ftp_enqueue(request:EnqueueRequest,window:tauri::WebviewWindow,app:
         let settings=freeze_destination(settings,&date);
         validate(&settings)?;
         let (remote_path,url)=target(&settings,&name);
-        let item=QueueItem{id:id.clone(),source_id:request.source_id,name:request.name,remote_path,url,status:"pending".into(),created_at:time,updated_at:time,error:None,error_code:None,source_revision};
+        let item=QueueItem{id:id.clone(),source_id,name:display_name,remote_path,url,status:"pending".into(),created_at:time,updated_at:time,error:None,error_code:None,source_revision};
         let image_path=dir.join(format!("{id}.png"));write_private(&image_path,&bytes)?;if let Err(e)=ensure_thumbnail(&dir,&id){let _=fs::remove_file(&image_path);return Err(e)}
         jobs.insert(0,Job{item:item.clone(),settings,remote_name:Some(name)});
         if let Err(error)=persist(&dir,&jobs){let _=fs::remove_file(image_path);return Err(error)}
-        diagnostics::record(&app,LogArea::Ftp,LogEvent::Queued,LogCode::None);
+        diagnostics::record(app,LogArea::Ftp,LogEvent::Queued,LogCode::None);
         let _=app.emit("fershot-ftp-updated",());Ok(item)
-    }).await.map_err(|_|fail("FTP enqueue worker stopped."))?
 }
 fn quoted(text:&str)->String { format!("\"{}\"",text.replace('\\',"\\\\").replace('"',"\\\"")) }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -262,14 +266,25 @@ fn reserve_upload(jobs:&mut[Job],deleting:&std::collections::HashSet<String>,id:
 }
 fn reserve_delete(job:&Job,deleting:&mut std::collections::HashSet<String>)->Result<(),NativeError>{if job.item.status=="uploading"{return Err(fail("Wait for this upload to finish before deleting it."))}if !deleting.insert(job.item.id.clone()){return Err(fail("This image is already being deleted."))}Ok(())}
 #[tauri::command]
-pub async fn ftp_start(id:String,window:tauri::WebviewWindow,app:tauri::AppHandle,store:tauri::State<'_,FtpStore>)->Result<(),NativeError>{
+pub async fn ftp_start(id:String,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<(),NativeError>{
     crate::library_window::validate_reader(window.label())?;valid_id(&id)?;
-    let job={let _lock=store.0.lock().map_err(|_|fail("FTP store unavailable."))?;let deleting=store.1.lock().map_err(|_|fail("FTP state unavailable."))?;let dir=root(&app)?;let mut jobs=load(&dir)?;
-        if crate::updates::is_installing(&app){return Err(NativeError::new("busy","Restart after the update before uploading."))}
-        let job=reserve_upload(&mut jobs,&deleting,&id,now())?;persist(&dir,&jobs)?;job};
-    diagnostics::record(&app,LogArea::Ftp,LogEvent::Started,LogCode::None);
+    let job=reserve_start(&app,&id)?;
+    tauri::async_runtime::spawn_blocking(move || run_transfer(&app,job));Ok(())
+}
+/// Mark a queued job as uploading (fails if busy, deleting or already running).
+fn reserve_start(app:&tauri::AppHandle,id:&str)->Result<Job,NativeError>{
+    let store=app.state::<FtpStore>();
+    let job={let _lock=store.0.lock().map_err(|_|fail("FTP store unavailable."))?;let deleting=store.1.lock().map_err(|_|fail("FTP state unavailable."))?;let dir=root(app)?;let mut jobs=load(&dir)?;
+        if crate::updates::is_installing(app){return Err(NativeError::new("busy","Restart after the update before uploading."))}
+        let job=reserve_upload(&mut jobs,&deleting,id,now())?;persist(&dir,&jobs)?;job};
+    diagnostics::record(app,LogArea::Ftp,LogEvent::Started,LogCode::None);
     let _=app.emit("fershot-ftp-updated",());
-    tauri::async_runtime::spawn_blocking(move || {
+    Ok(job)
+}
+/// Blocking transfer of a reserved job and persistence of its result.
+fn run_transfer(app:&tauri::AppHandle,job:Job){
+    let app=app.clone();
+    {
         let transfer_started=std::time::Instant::now();
         let result=root(&app).and_then(|dir|{let image=dir.join(format!("{}.{}",job.item.id,if job.item.remote_path.ends_with(".mp4"){"mp4"}else{"png"}));
             if fs::symlink_metadata(&image).map_err(|_|fail("Retry image is missing."))?.file_type().is_symlink(){return Err(fail("Retry image must not be a symbolic link."))}
@@ -287,7 +302,39 @@ pub async fn ftp_start(id:String,window:tauri::WebviewWindow,app:tauri::AppHandl
         })();
         if saved.is_err() { diagnostics::technical(&app,"ftp_start",diagnostics::Stage::StorageWrite,transfer_started.elapsed().as_millis()as u64);let _=app.emit_to("main","fershot-ftp-error","Transfer ended but its result could not be saved. Do not assume success; check the server and restart to recover the queue."); }
         let _=app.emit("fershot-ftp-updated",());
-    });Ok(())
+    }
+}
+#[derive(Serialize)]
+#[serde(rename_all="camelCase")]
+pub struct FileUploadSummary { selected: usize, queued: usize, skipped: usize }
+const MAX_UPLOAD_FILES:usize=50;
+/// Library "Upload Images to FTP": choose several local PNG/JPEG files, queue each as a frozen PNG and
+/// upload them one at a time. Unreadable files are skipped and counted; their names/paths are never logged.
+#[tauri::command]
+pub async fn ftp_upload_files(window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<Option<FileUploadSummary>,NativeError>{
+    crate::library_window::require_library_window(&window)?;
+    tauri::async_runtime::spawn_blocking(move||{
+        if settings_load(&root(&app)?)?.is_none(){return Err(fail("Configure FTP in Settings before uploading."))}
+        use tauri_plugin_dialog::DialogExt;
+        let Some(selected)=app.dialog().file().set_parent(&window).set_title("Upload Images to FTP").add_filter("Images",&["png","jpg","jpeg"]).blocking_pick_files()else{return Ok(None)};
+        if selected.is_empty(){return Ok(None)}
+        if selected.len()>MAX_UPLOAD_FILES{return Err(fail("Choose up to 50 images at a time."))}
+        let selected_count=selected.len();let mut queued=Vec::new();
+        for file in selected{
+            let item=file.into_path().map_err(|_|fail("The selected file is unavailable.")).and_then(|path|{
+                let (name,bytes,_)=crate::document_open::read_image_path(path)?;
+                let png=fershot_image_core::Raster::decode(&bytes).map_err(|_|fail("Choose PNG or JPEG images."))?.encode(ExportFormat::Png).map_err(|_|fail("Cannot freeze upload image."))?;
+                enqueue_png(&app,format!("file-{}",fresh_id()),name,png,None)
+            });
+            if let Ok(item)=item{queued.push(item.id);}
+        }
+        let summary=FileUploadSummary{selected:selected_count,queued:queued.len(),skipped:selected_count-queued.len()};
+        if summary.skipped>0{diagnostics::record(&app,LogArea::Ftp,LogEvent::Failed,LogCode::FtpFailed);}
+        // One transfer at a time: never start dozens of curl processes for a batch.
+        let worker=app.clone();
+        std::thread::spawn(move||{for id in queued{if let Ok(job)=reserve_start(&worker,&id){run_transfer(&worker,job);}}});
+        Ok(Some(summary))
+    }).await.map_err(|_|fail("Image selection stopped unexpectedly."))?
 }
 #[tauri::command]
 pub async fn ftp_remove(id:String,window:tauri::WebviewWindow,app:tauri::AppHandle,store:tauri::State<'_,FtpStore>)->Result<(),NativeError>{

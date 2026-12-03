@@ -122,5 +122,6 @@
   "select_window_view",
   "close_settings_panel",
   "content_ready",
-  "window_painted"
+  "window_painted",
+  "ftp_upload_files"
 ]

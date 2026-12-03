@@ -15,13 +15,13 @@ import { WindowTitleBar } from "./components/WindowTitleBar";
 import {takeTextCapture} from "./platform/library";
 import {AlertDialog,AlertDialogContent,AlertDialogHeader,AlertDialogTitle,AlertDialogDescription,AlertDialogFooter,AlertDialogCancel,AlertDialogAction} from "./components/ui/alert-dialog";
 import { useEffect,useRef,useState,useMemo,memo } from "react";
-import { Images,Settings2,RefreshCw,ImageOff,Pencil,Copy,RotateCw,Trash2,CloudUpload,Keyboard,ListX,LoaderCircle,ScanText,Video as VideoIcon } from "lucide-react";
+import { Images,Settings2,RefreshCw,ImageOff,Pencil,Copy,RotateCw,Trash2,CloudUpload,Keyboard,ListX,LoaderCircle,ScanText,ImageUp,Video as VideoIcon } from "lucide-react";
 import { Button } from "./components/ui/button";
 import {EmptyState,LoadingState} from "./components/ui/content-state";
 import {ToolHint} from "./components/ui/tool-hint";
 import { Tabs,TabsList,TabsTrigger } from "./components/ui/tabs";
 import { listLocalCache,removeLocalCache } from "./platform/local-cache";
-import { listFtpQueue,startFtpUpload,removeFtpUpload,copyUploadUrl,deleteFtpRemote,openFtpInBrowser } from "./platform/ftp";
+import { listFtpQueue,startFtpUpload,removeFtpUpload,copyUploadUrl,deleteFtpRemote,openFtpInBrowser,uploadFilesToFtp } from "./platform/ftp";
 import { copyLibraryImages,readLibraryImage,readLibraryThumbnail,editLibraryImage,listenLibrary,listenEditorOpenResult,type LibraryKind } from "./platform/library";
 import { openPreferencesWindow } from "./platform/preferences-window";
 import type { LocalCacheEntry,FtpQueueItem } from "./contracts/phase2";
@@ -264,6 +264,13 @@ export default function LibraryWindow(){
  }
  function refreshPreviews(){retryPreview();void refresh();}
 
+ /** Pick several local images and upload them to FTP; the FTP tab then shows their progress (no success banner). */
+ function uploadFiles(){void run(async()=>{
+  const summary=await uploadFilesToFtp();if(!summary||!alive.current)return;
+  if(summary.queued)selectTab("ftp",true);
+  // Report skipped files without aborting the FTP refresh for the ones that were queued.
+  if(summary.skipped)setError(`${summary.skipped} of ${summary.selected} files could not be uploaded. Choose PNG or JPEG images up to 20 MiB.`);
+ },"ftp");}
  async function run(operation:()=>Promise<unknown>,update?:LibrarySource){if(actionPending.current||openingRef.current)return;actionPending.current=true;setBusy(true);setError("");try{await operation();if(update)await refresh(update);}catch(e){if(alive.current)setError(e instanceof Error?e.message:"Library action failed.");}finally{actionPending.current=false;if(alive.current)setBusy(false);}}
  async function openEdit(row:Row){const request={key:key(row),requestId:crypto.randomUUID()};openingRef.current=request;setOpening(request);try{await openListener.current;if(row.video)await openRecording(row.id,request.requestId);else if(row.isVideo)await editFtpVideo(row.id,request.requestId);else await editLibraryImage(row.kind,row.id,request.requestId);}catch(error){finishOpening(request.requestId,true);throw error;}}
  const selectedRows=rows.filter(row=>selection.has(key(row)));
@@ -319,7 +326,7 @@ export default function LibraryWindow(){
  return <main className="library-window" aria-label="Library">
   <WindowTitleBar section="Library"/>
   <aside className="library-sidebar" aria-label="Library list">
-   <Tabs value={tab} onValueChange={selectTab}><TabsList className="library-tabs" aria-label="Library source"><TabsTrigger value="local">Local <span>{rows.length&&tab==="local"?rows.length:visibleLocal.length+videos.filter(clip=>!uploaded.has(clip.id)).length}</span></TabsTrigger><TabsTrigger value="ftp">FTP <span>{ftp.length}</span></TabsTrigger></TabsList></Tabs>
+   <div className="library-sidebar-top"><Tabs value={tab} onValueChange={selectTab}><TabsList className="library-tabs" aria-label="Library source"><TabsTrigger value="local">Local <span>{rows.length&&tab==="local"?rows.length:visibleLocal.length+videos.filter(clip=>!uploaded.has(clip.id)).length}</span></TabsTrigger><TabsTrigger value="ftp">FTP <span>{ftp.length}</span></TabsTrigger></TabsList></Tabs><ToolHint label="Upload Images to FTP"><Button icon={ImageUp} variant="outline" size="icon" aria-label="Upload images to FTP" disabled={busy} onClick={uploadFiles}/></ToolHint></div>
    <div className="library-rows" role="listbox" aria-busy={listing} aria-multiselectable="true" aria-label={`${tab==="local"?"Local":"FTP"} images`}>
     {rows.map((row,index)=><Button variant="plain" type="button" key={key(row)} className="library-row" role="option" aria-busy={opening?.key===key(row)} aria-selected={selection.has(key(row))} aria-current={selection.has(key(row))?"true":undefined} onClick={event=>choose(row,event.shiftKey,event.metaKey||event.ctrlKey)} onDoubleClick={()=>void run(()=>row.kind==="local"?openEdit(row):openFtpInBrowser(row.id))} onKeyDown={event=>{if(["ArrowDown","ArrowUp","Home","End"].includes(event.key)){event.preventDefault();const next=event.key==="Home"?0:event.key==="End"?rows.length-1:(index+(event.key==="ArrowDown"?1:-1)+rows.length)%rows.length;choose(rows[next]!,event.shiftKey);(event.currentTarget.parentElement?.children[next] as HTMLElement)?.focus();}}}>
      <span className="library-row-thumbnail">{row.video?<span className="library-thumbnail">{row.video.poster?<img src={row.video.poster} alt="" loading="lazy"/>:<VideoIcon size={22} aria-hidden="true"/>}</span>:<Thumbnail row={row}/>}{opening?.key===key(row)&&<span className="library-row-opening"><LoadingState>Opening image in Edit</LoadingState></span>}</span><span className="library-row-info"><strong>{row.upload?row.upload.remotePath:row.name}</strong><span>{row.upload?<>{row.name} · <span className="status-badge" data-tone={uploadTone(row.upload.status)}>{row.upload.status}</span></>:`${row.width} × ${row.height} · ${row.video?`${formatTime(row.video.durationMs)} · `:""}${bytes(row.size??0)}`}</span><time dateTime={dates.get(row.time)!.iso} title={dates.get(row.time)!.full}>{dates.get(row.time)!.display}</time></span>{row.upload&&<CloudUpload size={15} aria-hidden="true"/>}

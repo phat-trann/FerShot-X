@@ -178,3 +178,11 @@ test("a window shown by native reports a fresh paint so it becomes opaque",async
  await page.evaluate(()=>(window as any).__EMIT__("fershot-window-shown"));
  await expect.poll(async()=>(await calls(page,"window_painted")).length).toBe(1);
 });
+test("choosing a zoom action does not leave the Zoom hint showing",async({page})=>{
+ await unified(page);await openLocal(page);
+ await page.getByRole("button",{name:"Zoom controls"}).click();await page.getByRole("button",{name:"Actual size (100%)",exact:true}).click();
+ await expect(page.getByRole("region",{name:"Zoom controls"})).toHaveCount(0);await page.mouse.move(400,400);
+ await expect(page.getByRole("tooltip")).toHaveCount(0);
+ await page.getByRole("button",{name:"Zoom controls"}).click();await page.keyboard.press("Escape");await page.mouse.move(400,420);
+ await expect(page.getByRole("tooltip")).toHaveCount(0);
+});

@@ -13,6 +13,9 @@ export const readFtpSettings = () => call<FtpSettings | null>("ftp_read_settings
 export const saveFtpSettings = (settings: FtpSettings, password: string | null) => call<FtpSettings>("ftp_save_settings", { settings, password });
 export const listFtpQueue = () => call<readonly FtpQueueItem[]>("ftp_list");
 export const startFtpUpload = (id: string) => call<void>("ftp_start", { id });
+export interface FileUploadSummary { selected: number; queued: number; skipped: number }
+/** Choose local PNG/JPEG files and upload them to FTP one at a time; null when the dialog is cancelled. */
+export const uploadFilesToFtp = () => call<FileUploadSummary | null>("ftp_upload_files");
 export const removeFtpUpload = (id: string) => call<void>("ftp_remove", { id });
 export const copyUploadUrl = (text: string) => call<void>("copy_text", { request: { text } });
 export async function enqueueFtpUpload(sourceId: string, document: ImageDocument): Promise<FtpQueueItem> {

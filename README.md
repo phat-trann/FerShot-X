@@ -1,4 +1,4 @@
-# FerShot X 2.0.2
+# FerShot X 2.0.3
 
 Capture, annotate and share screenshots or screen recordings from your Mac’s menu bar. Keep editable Local drafts or upload to your own FTP server and copy a ready-to-share link.
 
@@ -57,6 +57,8 @@ The remote folder identifies your upload location, for example `/s`. Optional mo
 Press **⌘S** in Edit to queue the edited image for upload. The URL is predicted immediately; transfer progress and failures appear in **Library → FTP**. Failed uploads can be retried.
 
 Enable **Upload Captures Immediately** in the menu-bar menu to skip Edit and upload new captures directly. Captures with partial scrolling results or upload failures return to Edit for recovery.
+
+To upload existing pictures, click **Upload Images to FTP** (the image-with-arrow button beside the Local/FTP tabs in Library) and choose up to 50 PNG or JPEG files, up to 20 MiB each. They are queued with the same naming and folder settings as captures, uploaded one at a time, and appear in the FTP tab. Files that cannot be read are skipped and reported; the rest still upload.
 
 ## Library
 
@@ -117,4 +119,4 @@ No placeholder screenshots are displayed until these files are supplied.
 
 ## Development and release notes
 
-See [development instructions](docs/DEVELOPMENT.md), [2.0.2 release notes](docs/releases/2.0.2.md) and [updater configuration](docs/releases/UPDATES.md). UI conventions are documented in the [interface system](docs/design/INTERFACE.md). Third-party notices are in [docs/third-party](docs/third-party).
+See [development instructions](docs/DEVELOPMENT.md), [2.0.3 release notes](docs/releases/2.0.3.md) and [updater configuration](docs/releases/UPDATES.md). UI conventions are documented in the [interface system](docs/design/INTERFACE.md). Third-party notices are in [docs/third-party](docs/third-party).

@@ -16,7 +16,8 @@ import { readApplicationPreferences, saveApplicationPreferences, readLoginState,
 import { WorkspaceFtpSettings } from "./Workspace.ftp";
 import { WorkspaceDestination } from "./Workspace.destination";
 import { WorkspaceShortcuts } from "./Workspace.shortcuts";
-import { Settings2, Keyboard, CloudUpload, SlidersHorizontal, CloudSync } from "lucide-react";
+import { Settings2, Keyboard, CloudUpload, SlidersHorizontal, CloudSync, SquareTerminal } from "lucide-react";
+import { CliSettings } from "./features/cli/CliSettings";
 import { motion, useReducedMotion } from "motion/react";
 import { Button } from "./components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "./components/ui/tabs";
@@ -26,10 +27,10 @@ import { LogSettings } from "./Workspace.logs";
 import "./PreferencesWindow.css";
 import { Slider } from "./components/ui/slider";
 
-const TABS = ["general", "hotkeys", "uploading", "advanced", "updates"] as const;
+const TABS = ["general", "hotkeys", "uploading", "advanced", "cli", "updates"] as const;
 type Tab = typeof TABS[number];
-const TITLES: Record<Tab, string> = { general: "General", hotkeys: "Hotkeys", uploading: "Uploading", advanced: "Advanced", updates:"Updates" };
-const TAB_ICONS = { general: Settings2, hotkeys: Keyboard, uploading: CloudUpload, advanced: SlidersHorizontal,updates:CloudSync };
+const TITLES: Record<Tab, string> = { general: "General", hotkeys: "Hotkeys", uploading: "Uploading", advanced: "Advanced", cli: "CLI", updates:"Updates" };
+const TAB_ICONS = { general: Settings2, hotkeys: Keyboard, uploading: CloudUpload, advanced: SlidersHorizontal, cli: SquareTerminal, updates:CloudSync };
 function TabIcon({tab}: {tab: Tab}) { const Icon = TAB_ICONS[tab]; return <Icon size={25.92} strokeWidth={1.6} aria-hidden="true"/>; }
 
 export default function PreferencesWindow({embedded=false,initialTab}:{embedded?:boolean;initialTab?:SettingsTab}={}) {
@@ -132,6 +133,7 @@ export default function PreferencesWindow({embedded=false,initialTab}:{embedded?
         <LogSettings/>
         
       </section>
+      <section role="tabpanel" id="pane-cli" aria-labelledby="tab-cli" hidden={tab!=="cli"}>{tab==="cli"&&<CliSettings/>}</section>
       <section role="tabpanel" id="pane-updates" aria-labelledby="tab-updates" hidden={tab!=="updates"}><UpdateSettings/></section>
     </motion.div>
   </main></Tabs>;

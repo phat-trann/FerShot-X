@@ -90,3 +90,7 @@
 .library-window .library-sidebar-top { display: flex; align-items: center; gap: var(--space-2); margin: 12px 18px 12px; }
 .library-window .library-sidebar-top .library-tabs { flex: 1; min-width: 0; margin: 0; }
 .library-window .library-sidebar-top > div:first-child { flex: 1; min-width: 0; }
+
+/* A zoomed preview can be dragged; it is otherwise a zoom target. */
+.library-image-preview[data-pannable=true]{cursor:grab}
+.library-image-preview[data-dragging=true]{cursor:grabbing}

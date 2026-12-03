@@ -5,9 +5,9 @@ test("Settings header icons and labels follow the latest scale and vertical gaps
   await mock(page);
   await page.setViewportSize({width:532,height:637});
   await page.goto("/?preferences");
-  await expect(page.locator('.preferences-tabs [role="tab"] svg')).toHaveCount(5);
+  await expect(page.locator('.preferences-tabs [role="tab"] svg')).toHaveCount(6);
   const icons=await page.locator('.preferences-tabs [role="tab"] svg').evaluateAll(nodes=>nodes.map(node=>({width:parseFloat(getComputedStyle(node).width),height:parseFloat(getComputedStyle(node).height)})));
-  expect(icons).toHaveLength(5);
+  expect(icons).toHaveLength(6);
   for(const icon of icons){expect(icon.width).toBeCloseTo(25.92,1);expect(icon.height).toBeCloseTo(25.92,1);}
   await expect(page.locator('.preferences-content [role="tabpanel"]:visible')).toHaveCSS("row-gap","12px");
   await expect(page.getByRole("group",{name:"Capture & export",exact:true})).toHaveCSS("row-gap","6px");

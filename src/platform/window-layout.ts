@@ -2,7 +2,7 @@ import {isTauri} from "@tauri-apps/api/core";
 import {invoke} from "./ipc";
 export type WindowMode="separate"|"unified";
 export type WindowView="library"|"edit";
-export type SettingsTab="general"|"hotkeys"|"uploading"|"advanced"|"updates";
+export type SettingsTab="general"|"hotkeys"|"uploading"|"advanced"|"cli"|"updates";
 export interface WindowLayout {mode:WindowMode;view:WindowView;settingsTab:SettingsTab|null;revision:number}
 export const DEFAULT_WINDOW_LAYOUT:WindowLayout={mode:"separate",view:"library",settingsTab:null,revision:0};
 let browserState={...DEFAULT_WINDOW_LAYOUT};
@@ -18,5 +18,5 @@ export async function listenWindowLayout(handler:(state:WindowLayout)=>void):Pro
 }
 export function validWindowLayout(value:unknown):value is WindowLayout{
  if(!value||typeof value!=="object")return false;const v=value as WindowLayout;
- return ["separate","unified"].includes(v.mode)&&["library","edit"].includes(v.view)&&Number.isSafeInteger(v.revision)&&v.revision>=0&&(v.settingsTab===null||["general","hotkeys","uploading","advanced","updates"].includes(v.settingsTab));
+ return ["separate","unified"].includes(v.mode)&&["library","edit"].includes(v.view)&&Number.isSafeInteger(v.revision)&&v.revision>=0&&(v.settingsTab===null||["general","hotkeys","uploading","advanced","cli","updates"].includes(v.settingsTab));
 }

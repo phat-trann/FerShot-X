@@ -123,5 +123,8 @@
   "close_settings_panel",
   "content_ready",
   "window_painted",
-  "ftp_upload_files"
+  "ftp_upload_files",
+  "read_cli_access",
+  "set_cli_access",
+  "install_cli_command"
 ]

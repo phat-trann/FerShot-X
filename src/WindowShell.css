@@ -1,8 +1,12 @@
 .application-shell{height:100dvh;display:flex;flex-direction:column;min-height:0;background:var(--surface)}
 .application-shell-header{flex:none;border-bottom:.5px solid var(--border)}
-.application-shell-tabs[role=tablist]{display:flex;border-radius:var(--control-radius);height:26px;gap:2px;background:var(--surface-elevated);padding:2px;box-sizing:border-box}
-.application-shell-tabs [role=tab]{display:inline-flex;align-items:center;height:22px;min-height:22px;gap:var(--space-2);padding:0 var(--space-3);font-size:var(--font-size-caption);border:.5px solid transparent;border-radius:calc(var(--control-radius) - 2px);color:var(--text-secondary);background:transparent;box-shadow:none}
-.application-shell-tabs [role=tab][data-state=active]{background:var(--selection);border-color:var(--selection-border);color:var(--accent)}
+/* Library/Edit switcher: no track background, the title row shows through. Only the active view gets a
+   light raised pill. Icons follow the text color; hover only brightens the text slightly. */
+.application-shell-tabs[role=tablist]{display:flex;align-items:center;box-sizing:border-box;height:26px;gap:2px;padding:2px;border-radius:8px;background:transparent;box-shadow:none}
+.application-shell-tabs [role=tab]{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;height:22px;min-height:22px;min-width:76px;gap:6px;padding:0 12px;border:0;border-radius:6px;background:transparent;box-shadow:none;color:var(--text-tertiary);font:var(--font-weight-control) var(--font-size-caption)/1 var(--font-ui);transition:background-color var(--duration-fast) var(--ease-out),color var(--duration-fast) var(--ease-out)}
+.application-shell-tabs [role=tab]:hover:not([data-state=active]){color:var(--text-secondary)}
+.application-shell-tabs [role=tab][data-state=active]{color:var(--text);background:#4A4B51;box-shadow:0 1px 2px rgba(0,0,0,.35),inset 0 .5px 0 rgba(255,255,255,.14)}
+@media(prefers-reduced-motion:reduce){.application-shell-tabs [role=tab]{transition:none}}
 .application-shell-body{flex:1;min-height:0;position:relative}
 .application-shell-pane{height:100%;min-height:0;overflow:hidden}
 .application-shell-pane[hidden]{display:none!important}

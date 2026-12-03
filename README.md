@@ -1,4 +1,4 @@
-# FerShot X 2.0.3
+# FerShot X 2.0.4
 
 Capture, annotate and share screenshots or screen recordings from your Mac’s menu bar. Keep editable Local drafts or upload to your own FTP server and copy a ready-to-share link.
 
@@ -60,6 +60,16 @@ Enable **Upload Captures Immediately** in the menu-bar menu to skip Edit and upl
 
 To upload existing pictures, click **Upload Images to FTP** (the image-with-arrow button beside the Local/FTP tabs in Library) and choose up to 50 PNG or JPEG files, up to 20 MiB each. They are queued with the same naming and folder settings as captures, uploaded one at a time, and appear in the FTP tab. Files that cannot be read are skipped and reported; the rest still upload.
 
+### Command-line uploads (scripts and AI agents)
+
+Scripts and AI agents can upload images and get their URLs back, for example screenshots taken by a UI test. Open **Settings → CLI**, turn on **Allow command-line uploads** and click **Install Command** (it links `~/.local/bin/fershot` to the app). With FerShot X running:
+
+```bash
+fershot upload screenshot.png
+```
+
+prints the public URL (one line per file; `--json` returns per-file results and errors). PNG or JPEG, up to 50 files of 20 MiB each; exit code 0 means every file uploaded. Uploads use your Uploading settings and appear in Library → FTP. Settings → CLI also shows a ready-made instruction to give your AI agent.
+
 ## Library
 
 **FTP** is the default tab. Select an image to preview it; double-click to open its HTTPS URL in your browser. Completed uploads keep a thumbnail on disk and load the full preview over HTTPS. Recently viewed FTP previews are cached temporarily in memory; Refresh clears that preview cache. Hover an image preview to zoom with the mouse wheel or pinch at the pointer. Swipe with two fingers to pan; press 0 while the preview is focused to return to Fit. Pending and failed uploads retain their image for retry.
@@ -119,4 +129,4 @@ No placeholder screenshots are displayed until these files are supplied.
 
 ## Development and release notes
 
-See [development instructions](docs/DEVELOPMENT.md), [2.0.3 release notes](docs/releases/2.0.3.md) and [updater configuration](docs/releases/UPDATES.md). UI conventions are documented in the [interface system](docs/design/INTERFACE.md). Third-party notices are in [docs/third-party](docs/third-party).
+See [development instructions](docs/DEVELOPMENT.md), [2.0.4 release notes](docs/releases/2.0.4.md) and [updater configuration](docs/releases/UPDATES.md). UI conventions are documented in the [interface system](docs/design/INTERFACE.md). Third-party notices are in [docs/third-party](docs/third-party).

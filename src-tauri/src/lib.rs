@@ -33,6 +33,8 @@ mod document_open;
 mod recording;
 mod live_text;
 mod window_mask;
+mod cli_bridge;
+pub use cli_bridge::cli_main;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -65,6 +67,7 @@ pub fn run() {
             if let Err(error) = ftp::recover(_app.handle()) { let _ = tauri::Emitter::emit_to(_app.handle(), "main", "fershot-ftp-error", error.message); }
             // Startup maintenance waits so a first capture right after launch has the machine to itself.
             { let handle = _app.handle().clone(); std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_secs(20)); recording::recover_history(&handle); }); }
+            cli_bridge::start(_app.handle());
             #[cfg(feature = "native-acceptance")] acceptance::setup(_app)?;
             Ok(())
         })
@@ -135,6 +138,9 @@ pub fn run() {
             preferences_window::open_preferences_window,
             preferences_window::content_ready,
             window_mask::window_painted,
+            cli_bridge::read_cli_access,
+            cli_bridge::set_cli_access,
+            cli_bridge::install_cli_command,
             preferences::load_application_preferences,
             preferences::save_application_preferences,
             application_services::read_login_state,

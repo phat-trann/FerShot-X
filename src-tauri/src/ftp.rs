@@ -304,6 +304,19 @@ fn run_transfer(app:&tauri::AppHandle,job:Job){
         let _=app.emit("fershot-ftp-updated",());
     }
 }
+/// One command-line upload: queue the file like a Library upload, transfer it now and return its public URL.
+/// Visible in the FTP history like any other upload. CLI uploads run one at a time.
+pub(crate) fn upload_now(app:&tauri::AppHandle,path:PathBuf)->Result<String,NativeError>{
+    static ONE_AT_A_TIME:Mutex<()>=Mutex::new(());
+    let _turn=ONE_AT_A_TIME.lock().map_err(|_|fail("Command-line uploads are unavailable."))?;
+    let (name,bytes,_)=crate::document_open::read_image_path(path)?;
+    let png=fershot_image_core::Raster::decode(&bytes).map_err(|_|fail("Choose PNG or JPEG images."))?.encode(ExportFormat::Png).map_err(|_|fail("Cannot freeze upload image."))?;
+    let item=enqueue_png(app,format!("cli-{}",fresh_id()),name,png,None)?;
+    let job=reserve_start(app,&item.id)?;run_transfer(app,job);
+    let store=app.state::<FtpStore>();let _lock=store.0.lock().map_err(|_|fail("FTP store unavailable."))?;
+    let jobs=load(&root(app)?)?;let job=jobs.iter().find(|job|job.item.id==item.id).ok_or_else(||fail("FTP queue item disappeared."))?;
+    if job.item.status=="success"{Ok(job.item.url.clone())}else{Err(fail(job.item.error.as_deref().unwrap_or("Upload failed.")))}
+}
 #[derive(Serialize)]
 #[serde(rename_all="camelCase")]
 pub struct FileUploadSummary { selected: usize, queued: usize, skipped: usize }

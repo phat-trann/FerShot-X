@@ -131,3 +131,10 @@
 .workspace.editor-window .editor-fit-marker[data-slot=button]{background:var(--surface-elevated);color:var(--text)}
 .workspace.editor-window .editor-fit-marker:hover:not(:disabled){background:var(--selection)}
 .workspace.editor-window :is(.editor-fit-marker,.editor-actual-size)[data-slot=button][aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+
+/* Fit points down from above the track and 100% points up from below it; each tip sits exactly on its value,
+   so the two never overlap even when they are close or equal. */
+.editor-zoom-track { padding-bottom: 22px; }
+.workspace.editor-window .editor-actual-size[data-slot=button] { top: auto; bottom: 0; transform: translateX(-50%); width: 40px; min-width: 40px; border-radius: 7px 7px 12px 12px; }
+.editor-actual-size::after { content: ""; position: absolute; left: 50%; top: -4px; width: 7px; height: 7px; transform: translateX(-50%) rotate(45deg); border-left: .5px solid var(--selection-border); border-top: .5px solid var(--selection-border); background: inherit; border-radius: 2px 0 0 0; pointer-events: none; }
+.editor-zoom-slider output { align-self: center; }

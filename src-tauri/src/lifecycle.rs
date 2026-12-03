@@ -196,6 +196,12 @@ fn reset_open_geometry(window:&tauri::WebviewWindow)->tauri::Result<()>{
 }
 /// Every product window opens centered in the active display's usable area.
 pub fn bring_to_front(window:&tauri::WebviewWindow)->tauri::Result<()> {
+    let mask=crate::window_mask::mask(window);
+    let result=bring_to_front_unmasked(window);
+    if result.is_ok(){crate::window_mask::shown(window,mask);}else{crate::window_mask::cancel(window,mask);}
+    result
+}
+fn bring_to_front_unmasked(window:&tauri::WebviewWindow)->tauri::Result<()> {
     #[cfg(target_os="macos")]
     if window.label()=="library" { return library_frame::open(window); }
     // Show only this view. AppHandle::show unhides every retained macOS window.

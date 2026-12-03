@@ -121,5 +121,6 @@
   "set_window_layout",
   "select_window_view",
   "close_settings_panel",
-  "content_ready"
+  "content_ready",
+  "window_painted"
 ]

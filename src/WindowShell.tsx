@@ -8,7 +8,7 @@ import {
   selectWindowView, closeSettingsPanel, validWindowLayout,
   type WindowLayout, type WindowMode, type WindowView,
 } from "./platform/window-layout";
-import { openPreferencesWindow, reportContentReady } from "./platform/preferences-window";
+import { openPreferencesWindow, reportContentReady, listenWindowShown } from "./platform/preferences-window";
 import { flushSettings } from "./use-settings-autosave";
 import { Button } from "./components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "./components/ui/tabs";
@@ -123,6 +123,12 @@ export default function WindowShell() {
   }, [main]);
   // Native reveals a hidden window after a view/Settings change only once that change is committed here.
   useLayoutEffect(() => { if (main && unified) void reportContentReady().catch(() => {}); }, [main, unified, state.revision]);
+  // Every window: unmask after native reveals it, once WebKit has painted the current view (no stale frame).
+  useEffect(() => {
+    let live = true, off: (() => void) | undefined;
+    void listenWindowShown().then(dispose => { if (live) off = dispose; else dispose(); }).catch(() => {});
+    return () => { live = false; off?.(); };
+  }, []);
   // Load the Settings chunk ahead of time so a menu-bar "Settings…" never waits for it.
   useEffect(() => { if (main && unified) void import("./PreferencesWindow"); }, [main, unified]);
   useEffect(() => {

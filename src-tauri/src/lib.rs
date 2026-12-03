@@ -32,6 +32,7 @@ mod display_capture;
 mod document_open;
 mod recording;
 mod live_text;
+mod window_mask;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -132,6 +133,7 @@ pub fn run() {
             preferences::load_preferences,
             preferences_window::open_preferences_window,
             preferences_window::content_ready,
+            window_mask::window_painted,
             preferences::load_application_preferences,
             preferences::save_application_preferences,
             application_services::read_login_state,

@@ -79,7 +79,7 @@ test("unified video preview pins explicitly, opens without a popup and pauses on
  const popups:Page[]=[];page.on("popup",popup=>popups.push(popup));await row.dblclick();await expect(page.getByRole("main",{name:"Video editor"})).toBeVisible();await expect(page.getByRole("button",{name:"Play video",exact:true})).toBeEnabled();await page.getByRole("button",{name:"Play video",exact:true}).click();await expect(page.getByRole("button",{name:"Pause video",exact:true})).toBeVisible();await page.getByRole("tab",{name:"Library",exact:true}).click();await page.getByRole("tab",{name:"Edit",exact:true}).click();await expect(page.getByRole("button",{name:"Play video",exact:true})).toBeVisible();expect(popups).toHaveLength(0);
 });
 
-test("unified captures open at actual size or exact Fit and offer adjacent Fit and 100% actions",async({page})=>{
+test("unified captures open at actual size or exact Fit and mark Fit and 100% at their exact slider positions",async({page})=>{
  await unified(page);await expect.poll(async()=>(await calls(page,"plugin:event|listen")).some(x=>x.args.event==="fershot-menu-action")).toBe(true);
  await page.evaluate(()=>{const w=window as any,invoke=w.__TAURI_INTERNALS__.invoke;w.__CAPTURE_SIZE__={width:400,height:240};w.__TAURI_INTERNALS__.invoke=async(command:string,args:any)=>{if(command==="capture_image"){w.__CALLS__.push({command,args});const {width,height}=w.__CAPTURE_SIZE__,canvas=document.createElement("canvas");canvas.width=width;canvas.height=height;canvas.getContext("2d")!.fillRect(0,0,width,height);const pngBase64=canvas.toDataURL("image/png").split(",")[1];return {width,height,pngBase64,byteSize:atob(pngBase64).length};}return invoke(command,args);};});
  let index=0;
@@ -87,7 +87,11 @@ test("unified captures open at actual size or exact Fit and offer adjacent Fit a
   index++;await page.evaluate(size=>{const w=window as any;w.__CAPTURE_SIZE__=size;w.__EMIT__("fershot-menu-action","capture-area");},size);await expect.poll(()=>calls(page,"present_editor")).toHaveLength(index);
   const expected=await page.locator(".stage").evaluate((node,size)=>{const box=node.getBoundingClientRect(),style=getComputedStyle(node);return Math.min(1,(box.width-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight))/size.width,(box.height-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom))/size.height);},size);
   await expect(page.getByLabel("Zoom percentage",{exact:true})).toHaveText(`${Math.round(expected*100)}%`);expect(await page.locator(".stage").evaluate(node=>node.scrollWidth<=node.clientWidth+1&&node.scrollHeight<=node.clientHeight+1)).toBe(true);
-  await page.getByRole("button",{name:"Zoom controls",exact:true}).click();const panel=page.getByRole("region",{name:"Zoom controls",exact:true}),fit=panel.getByRole("button",{name:"Fit",exact:true}),actual=panel.getByRole("button",{name:"Actual size (100%)",exact:true});const a=(await fit.boundingBox())!,b=(await actual.boundingBox())!;expect(b.x).toBeGreaterThan(a.x+a.width);expect(b.y).toBeCloseTo(a.y,0);
+  await page.getByRole("button",{name:"Zoom controls",exact:true}).click();const panel=page.getByRole("region",{name:"Zoom controls",exact:true}),fit=panel.getByRole("button",{name:"Fit",exact:true}),actual=panel.getByRole("button",{name:"Actual size (100%)",exact:true});const a=(await fit.boundingBox())!,b=(await actual.boundingBox())!,track=(await panel.getByRole("slider",{name:"Image zoom"}).boundingBox())!;
+  // Each marker is centred exactly on its value along the 1–800% range (16px thumb inset 8px at both ends): Fit above, 100% below.
+  const at=(percent:number)=>track.x+8+(percent-1)/799*(track.width-16);
+  expect(Math.abs(a.x+a.width/2-at(expected*100))).toBeLessThan(1.5);expect(Math.abs(b.x+b.width/2-at(100))).toBeLessThan(1.5);
+  const line=track.y+track.height/2;expect(a.y+a.height).toBeLessThanOrEqual(line);expect(b.y).toBeGreaterThanOrEqual(line);
   await actual.click();await expect(page.getByLabel("Zoom percentage",{exact:true})).toHaveText("100%");await expect(panel).toHaveCount(0);
   await page.getByRole("button",{name:"Zoom controls",exact:true}).click();await fit.click();await expect(page.getByLabel("Zoom percentage",{exact:true})).toHaveText(`${Math.round(expected*100)}%`);
  }
@@ -103,9 +107,10 @@ test("returning to an empty Edit tab reopens the last closed image, but closing 
  expect((await calls(page,"edit_library_image"))[1].args).toMatchObject({kind:"local",id:"local-1"});
  await expect(page.getByTestId("advanced-workbench-stage")).toBeVisible();await expect(page.locator(".document-title")).toHaveText("Design.png");
 });
-test("an inactive Library defers refreshes until its tab returns and hides an empty footer",async({page})=>{
+test("an inactive Library defers refreshes until its tab returns and has no sidebar footer",async({page})=>{
  await unified(page);await expect(page.locator(".library-sidebar>footer")).toHaveCount(0);
- await page.getByRole("tab",{name:/^Local/}).click();await expect(page.locator(".library-sidebar>footer")).toContainText("Retained for 30 days");
+ await page.getByRole("tab",{name:/^Local/}).click();await expect(page.locator(".library-sidebar>footer")).toHaveCount(0);
+ const bar=await page.getByRole("group",{name:"Selected images"}).boundingBox(),meta=await page.locator(".library-metadata").boundingBox();expect(bar!.height).toBe(meta!.height);expect(Math.round(bar!.y+bar!.height)).toBe(Math.round(meta!.y+meta!.height));
  await openLocal(page);const before=(await calls(page,"local_cache_list")).length;
  for(let i=0;i<3;i++)await page.evaluate(()=>(window as any).__EMIT__("fershot-library-updated","local"));
  await page.waitForTimeout(300);expect((await calls(page,"local_cache_list")).length).toBe(before);
@@ -150,4 +155,26 @@ test("content readiness is reported after each unified view change is committed"
  await unified(page);const before=(await calls(page,"content_ready")).length;
  await page.getByRole("tab",{name:"Edit",exact:true}).click();
  await expect.poll(async()=>(await calls(page,"content_ready")).length).toBeGreaterThan(before);
+});
+test("an image deleted from Local after closing is not reopened",async({page})=>{
+ await unified(page);await openLocal(page);
+ await page.evaluate(()=>(window as any).__EMIT__("fershot-editor-closed"));await expect(page.getByTestId("advanced-workbench-stage")).toHaveCount(0);
+ await page.evaluate(()=>{const w=window as any;w.__LOCAL__=w.__LOCAL__.filter((entry:any)=>entry.id!=="local-1");});
+ await page.getByRole("tab",{name:"Library",exact:true}).click();await page.getByRole("tab",{name:"Edit",exact:true}).click();
+ await expect.poll(async()=>(await calls(page,"local_cache_list")).length).toBeGreaterThan(0);await page.waitForTimeout(300);
+ expect(await calls(page,"edit_library_image")).toHaveLength(1);await expect(page.getByTestId("advanced-workbench-stage")).toHaveCount(0);
+});
+test("returning to an empty Edit tab reopens a closed video as a video",async({page})=>{
+ await unified(page);await page.evaluate(()=>{const w=window as any,clip={id:"video-generated-2",name:"Clip.mp4",width:320,height:180,durationMs:2000,byteSize:1200,createdAt:Date.now(),mediaPath:URL.createObjectURL(new Blob([new Uint8Array(16)],{type:"video/webm"})),poster:"",hasAudio:false};
+  w.__VIDEOS__=[clip];w.__VIDEO_DOCS__={[clip.id]:{clip,draft:{schemaVersion:1,startMs:0,endMs:2000,muted:false,cursorVisible:false,cursorSize:24,clickHighlight:false,highlights:[]},pointer:[]}};w.__EMIT__("fershot-library-updated","video");});
+ await page.getByRole("tab",{name:/^Local/}).click();await page.getByRole("option").filter({hasText:"Clip.mp4"}).dblclick();await expect(page.getByRole("main",{name:"Video editor"})).toBeVisible();
+ await page.evaluate(()=>(window as any).__EMIT__("fershot-editor-closed"));await expect(page.getByRole("main",{name:"Video editor"})).toHaveCount(0);
+ await page.getByRole("tab",{name:"Library",exact:true}).click();await page.getByRole("tab",{name:"Edit",exact:true}).click();
+ await expect.poll(async()=>(await calls(page,"recording_edit")).length).toBe(2);expect(await calls(page,"edit_library_image")).toHaveLength(0);
+ await expect(page.getByRole("main",{name:"Video editor"})).toBeVisible();
+});
+test("a window shown by native reports a fresh paint so it becomes opaque",async({page})=>{
+ await unified(page);await expect.poll(async()=>(await calls(page,"plugin:event|listen")).some((call:any)=>call.args.event==="fershot-window-shown")).toBe(true);
+ await page.evaluate(()=>(window as any).__EMIT__("fershot-window-shown"));
+ await expect.poll(async()=>(await calls(page,"window_painted")).length).toBe(1);
 });

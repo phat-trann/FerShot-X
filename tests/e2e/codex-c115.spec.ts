@@ -88,6 +88,7 @@ test("Library navigation retains native title chrome and keeps selection actions
   const title=(await page.locator(".window-titlebar").boundingBox())!;
   expect(title.y).toBe(0);expect(await page.evaluate(()=>window.scrollY)).toBe(0);
   const actions=(await page.getByRole("group",{name:"Selected images",exact:true}).boundingBox())!;
-  expect(actions.height).toBeLessThanOrEqual(50);
+  // The selection bar matches the preview metadata footer height.
+  expect(actions.height).toBe((await page.locator(".library-metadata").boundingBox())!.height);
   await page.screenshot({path:"artifacts/qa/C115-library.png",animations:"disabled"});
 });

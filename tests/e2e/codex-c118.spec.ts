@@ -14,7 +14,7 @@ test("FTP history removal works for multiple selected rows without deleting serv
   const actions=page.getByRole("group",{name:"Selected images",exact:true});
   await expect(actions.getByRole("button",{name:"Remove history",exact:true})).toBeEnabled();
   await expect(preview.getByRole("button",{name:/Copy URL|Delete from FTP|Remove history|Remove cached copy/})).toHaveCount(0);
-  expect((await actions.boundingBox())!.height).toBeLessThanOrEqual(50);
+  expect((await actions.boundingBox())!.height).toBe((await page.locator(".library-metadata").boundingBox())!.height);
   await page.screenshot({path:"artifacts/qa/C118-ftp-selection.png",animations:"disabled"});
   await actions.getByRole("button",{name:"Remove history",exact:true}).click();
   await expect(page.getByRole("option")).toHaveCount(1);

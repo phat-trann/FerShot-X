@@ -7,6 +7,7 @@ Reply to the user in their language; write code, comments and Markdown in Englis
 ## Publication
 
 - Do not commit or push until the user accepts the change. Then commit normally to `main`; never force-push or create tags by hand.
+- If a release build fails, diagnose its exact failing step, fix it and push the repair using the same product version. Do not automatically bump a version to retry a failed build. A release-pipeline change can retry an unpublished version; published releases and immutable tags must remain intact. Ask the user before any version change needed to resolve a release-gate conflict.
 - `package.json` is the canonical version. Run `npm run version:sync` after a bump and `npm run version:check` before release. Add notes in `docs/releases/<version>.md`.
 - Pushing a higher version to `main` triggers the signed Apple Silicon release workflow. Report the push; do not wait for CI.
 - Preserve the signing identity, updater public key, historical releases, credentials and user media. Never read private keys or change the local keychain.

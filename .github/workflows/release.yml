@@ -88,7 +88,8 @@ jobs:
           restore-keys: macos-release-${{ runner.arch }}-
       - name: Install frozen frontend dependencies
         if: steps.release_guard.outputs.publish == 'true'
-        run: npm ci
+        timeout-minutes: 10
+        run: python3 scripts/npm_ci_retry.py
       - name: Verify version and fast regressions
         if: steps.release_guard.outputs.publish == 'true'
         run: |
@@ -96,6 +97,7 @@ jobs:
           node --input-type=module -e 'import fs from "node:fs";if(process.env.RELEASE_TAG!==`v${JSON.parse(fs.readFileSync("package.json")).version}`)throw Error("Release version must match package.json")'
           python3 -m unittest discover -s scripts -p test_configure_updater.py
           python3 -m unittest discover -s scripts -p test_release_version.py
+          python3 -m unittest discover -s scripts -p test_npm_ci_retry.py
           node --test scripts/release_gate.test.cjs
           python3 -m unittest discover -s scripts -p test_macos_signing.py
           python3 scripts/test_verify_update_manifest.py

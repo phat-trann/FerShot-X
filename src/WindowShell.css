@@ -1,9 +1,8 @@
 .application-shell{height:100dvh;display:flex;flex-direction:column;min-height:0;background:var(--surface)}
 .application-shell-header{flex:none;border-bottom:.5px solid var(--border)}
-.application-shell-navigation{display:flex;align-items:center;justify-content:space-between;padding:var(--space-1) var(--space-3);gap:var(--space-3)}
-.application-shell-navigation [role=tablist]{border-radius:var(--control-radius);height:32px;gap:var(--space-1);background:var(--surface-elevated);padding:2px}
-.application-shell-navigation [role=tab]{height:28px;gap:var(--space-2);padding:0 var(--space-3);font-size:var(--font-size-caption);border:.5px solid transparent;border-radius:calc(var(--control-radius) - 2px);color:var(--text-secondary);background:transparent;box-shadow:none}
-.application-shell-navigation [role=tab][data-state=active]{background:var(--selection);border-color:var(--selection-border);color:var(--accent)}
+.application-shell-tabs[role=tablist]{display:flex;border-radius:var(--control-radius);height:26px;gap:2px;background:var(--surface-elevated);padding:2px;box-sizing:border-box}
+.application-shell-tabs [role=tab]{display:inline-flex;align-items:center;height:22px;min-height:22px;gap:var(--space-2);padding:0 var(--space-3);font-size:var(--font-size-caption);border:.5px solid transparent;border-radius:calc(var(--control-radius) - 2px);color:var(--text-secondary);background:transparent;box-shadow:none}
+.application-shell-tabs [role=tab][data-state=active]{background:var(--selection);border-color:var(--selection-border);color:var(--accent)}
 .application-shell-body{flex:1;min-height:0;position:relative}
 .application-shell-pane{height:100%;min-height:0;overflow:hidden}
 .application-shell-pane[hidden]{display:none!important}
@@ -15,3 +14,4 @@
 .settings-sheet-heading h2{margin:0;font-size:var(--font-size-heading);font-weight:var(--font-weight-heading)}
 .settings-sheet .preferences-window{height:auto;flex:1;min-height:0;grid-template-rows:auto minmax(0,1fr)}
 .settings-sheet>[role=alert]{margin:var(--space-2) var(--space-4)}
+.application-shell-header [data-slot=button].application-shell-settings{width:24px;min-width:24px;height:24px;min-height:24px;padding:0}

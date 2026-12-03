@@ -227,20 +227,14 @@ pub(crate) fn size_unified_window(window:&tauri::WebviewWindow)->tauri::Result<(
 pub fn initial_geometry(width:u32,height:u32)->(u32,u32){
     proportional_geometry(width,height,0.8)
 }
-pub fn setup_main(app:&tauri::AppHandle)->tauri::Result<()> {
-    #[cfg(target_os="macos")]
-    {
-        app.set_activation_policy(tauri::ActivationPolicy::Accessory)?;
-        app.set_dock_visibility(false)?;
-        objc2_foundation::NSProcessInfo::processInfo().setProcessName(&objc2_foundation::NSString::from_str("FerShot X"));
-    }
-    for label in ["main", "library"] { if let Some(main)=app.get_webview_window(label) {
+/// Initial geometry and material for a retained product window (at startup or on first creation).
+fn prepare_window(app:&tauri::AppHandle,label:&str,main:&tauri::WebviewWindow){
         let geometry=(|| ->tauri::Result<()> {
         #[cfg(target_os="macos")]
         if label=="library" {
-            return library_frame::setup(&main);
+            return library_frame::setup(main);
         }
-        { let monitor=active_monitor(&main)?;
+        { let monitor=active_monitor(main)?;
             let area=monitor.work_area();let (mut width,mut height)=if label=="library"{proportional_geometry(area.size.width,area.size.height,0.75)}else{initial_geometry(area.size.width,area.size.height)};if label=="main"{width=width.min(((height as f64-110.).max(1.)*16./9.).floor()as u32);height=(width as f64*9./16.+110.).round()as u32;}
             // Physical geometry remains correct on Retina and secondary displays.
             if label=="library"{main.set_min_size(Some(tauri::LogicalSize::new(800f64.min(width as f64/monitor.scale_factor()),540f64.min(height as f64/monitor.scale_factor()))))?;}
@@ -251,13 +245,28 @@ pub fn setup_main(app:&tauri::AppHandle)->tauri::Result<()> {
         })();
         // Geometry is retried on opening; a disconnected display must not abort app setup.
         if geometry.is_err(){crate::diagnostics::technical(app,"window_setup",crate::diagnostics::Stage::WindowGeometry,0);}
-        apply_material(&main);
+        apply_material(main);
+}
+/// The separate Library window is created on first use, so Single window mode never pays for an unused WebKit process.
+pub fn ensure_library(app:&tauri::AppHandle)->tauri::Result<tauri::WebviewWindow>{
+    if let Some(window)=app.get_webview_window(crate::library_window::LABEL){return Ok(window);}
+    let config=app.config().app.windows.iter().find(|window|window.label==crate::library_window::LABEL).cloned().ok_or(tauri::Error::WindowNotFound)?;
+    let window=tauri::WebviewWindowBuilder::from_config(app,&config)?.build()?;
+    prepare_window(app,crate::library_window::LABEL,&window);
+    Ok(window)
+}
+pub fn setup_main(app:&tauri::AppHandle)->tauri::Result<()> {
+    #[cfg(target_os="macos")]
+    {
+        app.set_activation_policy(tauri::ActivationPolicy::Accessory)?;
+        app.set_dock_visibility(false)?;
+        objc2_foundation::NSProcessInfo::processInfo().setProcessName(&objc2_foundation::NSString::from_str("FerShot X"));
     }
-    }
+    for label in ["main", "library"] { if let Some(main)=app.get_webview_window(label) { prepare_window(app,label,&main); } }
     if crate::window_layout::unified(app) {
         if let Some(library)=app.get_webview_window("library"){library.hide()?;}
         if let Some(main)=app.get_webview_window("main"){if size_unified_window(&main).is_err(){crate::diagnostics::technical(app,"window_setup",crate::diagnostics::Stage::WindowGeometry,0);}main.show()?;main.set_focus()?;}
-    } else if let Some(library)=app.get_webview_window("library"){library.show()?;library.set_focus()?;}
+    } else { let library=ensure_library(app)?; library.show()?; library.set_focus()?; }
     Ok(())
 }
 pub fn apply_material(window:&tauri::WebviewWindow){

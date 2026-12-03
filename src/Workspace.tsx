@@ -1,4 +1,5 @@
-import {useWindowActive} from "./window-context";
+import {useWindowActive,WindowLayoutContext} from "./window-context";
+import {useContext} from "react";
 import { flushSync } from "react-dom";
 import {lazy,Suspense} from "react";
 import type {VideoDocument} from "./features/recording/model";
@@ -19,7 +20,7 @@ import { mapItem } from "./features/editor/konva/model";
 import {captureScrollResult,scrollPartialMessage} from "./platform/native";
 import {Copy,Save,CloudUpload,Undo2,X} from "lucide-react";
 import { fitEditorWindow, presentEditor } from "./platform/library";
-import { takeEditorImage,showEditor,listenLibrary,previewCapturedText } from "./platform/library";
+import { takeEditorImage,showEditor,listenLibrary,previewCapturedText,editLibraryImage } from "./platform/library";
 import { Button } from "./components/ui/button";
 import { FtpFailurePanel } from "./features/ftp-failure/FtpFailurePanel";
 import { useLocalHistory } from "./Workspace.local-cache";
@@ -575,9 +576,25 @@ export default function Workspace() {
     if(busyRef.current){closeAfterOperation.current=true;return;}
     closeAfterOperation.current=false;
     const revision=sessionRevision.current;busyRef.current=true;setBusy(true);
-    void (async()=>{try{await preserveCurrentDraft();if(!mounted.current||sessionRevision.current!==revision)return;releaseVideo();setVideoDocument(null);setSelectedId(null);retainedImages.current.clear();retireUnusedImages();}catch{if(mounted.current&&sessionRevision.current===revision){setError("Draft could not be saved. Edit remains open; retry saving before closing.");await showEditor().catch(()=>{});}}finally{busyRef.current=false;closeAfterOperation.current=false;if(mounted.current)setBusy(false);}})();
+    const closing=image?(image.localId??image.id):null;
+    void (async()=>{try{await preserveCurrentDraft();if(!mounted.current||sessionRevision.current!==revision)return;lastClosedLocal.current=closing;releaseVideo();setVideoDocument(null);setSelectedId(null);retainedImages.current.clear();retireUnusedImages();}catch{if(mounted.current&&sessionRevision.current===revision){setError("Draft could not be saved. Edit remains open; retry saving before closing.");await showEditor().catch(()=>{});}}finally{busyRef.current=false;closeAfterOperation.current=false;if(mounted.current)setBusy(false);}})();
   };
   useEffect(()=>{if(!busy&&closeAfterOperation.current)closeDocument.current();},[busy]);
+  // Single window: returning to an empty Edit tab reopens the last closed image from its saved Local draft,
+  // through the same native inbox as opening it from Library. Only a return from another pane triggers it,
+  // so closing the document while Edit stays visible keeps Edit empty.
+  const lastClosedLocal=useRef<string|null>(null);
+  const unifiedWindow=useContext(WindowLayoutContext)?.state.mode==="unified";
+  const reopenOnReturn=useRef(false),wasActive=useRef(viewActive);
+  useEffect(()=>{if(viewActive&&!wasActive.current)reopenOnReturn.current=true;if(!viewActive)reopenOnReturn.current=false;wasActive.current=viewActive;},[viewActive]);
+  useEffect(()=>{
+    const id=lastClosedLocal.current;
+    if(!reopenOnReturn.current||!unifiedWindow||!viewActive||busy)return;
+    reopenOnReturn.current=false;
+    if(image||videoDocument||!id)return;
+    lastClosedLocal.current=null;
+    void editLibraryImage("local",id).catch(()=>{/* Expired or removed from Local: stay empty, as before. */});
+  },[unifiedWindow,viewActive,busy,image,videoDocument]);
   useEffect(()=>{let live=true;let off:(()=>void)|undefined;void listenLibrary("fershot-editor-closed",()=>closeDocument.current()).then(dispose=>{if(live)off=dispose;else dispose();});return()=>{live=false;off?.();};},[]);
 
   if(videoDocument)return <Suspense fallback={<LoadingState>Opening video editor</LoadingState>}><VideoWorkspace key={videoDocument.presentation} document={videoDocument.document} requestId={videoDocument.requestId} initialUpload={videoDocument.queuedUpload} initialError={videoDocument.initialError} onComplete={()=>{if(videoLease.current===videoDocument.lease){releaseVideo();setVideoDocument(null);}}} onActions={actions=>{videoActions.current=actions;}}/></Suspense>;

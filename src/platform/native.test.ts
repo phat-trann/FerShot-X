@@ -47,3 +47,14 @@ describe("scrolling capture partial messages", () => {
     expect(scrollPartialMessage({ reason: "single", acceptedFrames: 1, capturedFrames: 4 })).toContain("Only the first screen");
   });
 });
+
+it("dispatches capture immediately even when WebKit claims focus but cannot run frames or timers",async()=>{
+ runtime.desktop=true;runtime.invoke.mockResolvedValue(valid());
+ const frames=vi.fn(()=>{throw new Error("Frame is suspended");}),timers=vi.fn(()=>{throw new Error("Timer is suspended");});
+ vi.stubGlobal("document",{hasFocus:()=>true,visibilityState:"visible"});
+ vi.stubGlobal("window",{dispatchEvent:vi.fn(),requestAnimationFrame:frames,setTimeout:timers});
+ vi.stubGlobal("requestAnimationFrame",frames);vi.stubGlobal("setTimeout",timers);
+ let result:Awaited<ReturnType<typeof captureImage>>|undefined;
+ try{result=await captureImage("area");expect(runtime.invoke).toHaveBeenCalledWith("capture_image",{mode:"area"});expect(frames).not.toHaveBeenCalled();expect(timers).not.toHaveBeenCalled();}
+ finally{vi.unstubAllGlobals();if(result)URL.revokeObjectURL(result.src);}
+});

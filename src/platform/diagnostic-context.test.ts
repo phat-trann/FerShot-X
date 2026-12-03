@@ -2,6 +2,7 @@ import {describe,it,expect} from "vitest";
 import {diagnosticContext} from "./diagnostic-context";
 describe("application diagnostic coverage",()=>{
  it.each([
+ ["present_editor","image","window_show"],
  ["local_cache_save_draft","image","storage_write"],["local_cache_read","image","storage_read"],
  ["ftp_start","ftp","ftp_transfer"],["ftp_delete_remote","ftp","ftp_delete"],["ftp_video_preview","ftp","ftp_preview"],
  ["recording_save_draft","capture","recording_draft"],["recording_save","capture","video_render"],

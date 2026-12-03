@@ -43,3 +43,11 @@ Safe checks: `cargo test --locked --manifest-path src-tauri/Cargo.toml --lib liv
 Registered application IPC failures are observed centrally at renderer startup; request arguments and error messages are never copied to logs. The bounded command allowlist is shared in `src/platform/diagnostic-operations.json`; add new command names there when wiring IPC. Existing wrappers remain compatible and duplicate failures for the same operation are coalesced for one second. Native panic/start/stop stages and Live Text timeouts have dedicated metadata.
 
 On startup, the latest recent FerShot X `.ips` report is classified as gesture, memory or other native crash. Only that enum is logged once; macOS retains the original crash report. A fatal signal cannot safely run ordinary logging in-process. Inspect `errors.log` and the original DiagnosticReports file for installed crash investigation. This does not replace real-user reproduction or guarantee diagnosis of every failure.
+
+## Image capture presentation
+
+Capture dispatch must not await browser animation frames or timers, even if WKWebView reports visible/focused: macOS can suspend both. The native capture runner hides application windows before capture; the renderer masks the old canvas synchronously.
+
+After the new image canvas is committed, Edit uses one `present_editor` IPC transaction to size and reveal the window. Native code permits a retained-frame fallback only for window geometry failures; invalid dimensions and real show failures remain errors. It does not recenter a second time after sizing. Image decoding/painting proceeds behind the loading indicator and cannot gate foreground presentation. The five-second watchdog reports stalls only; it never drives opening.
+
+Injected regressions cover stale focus flags with suspended frames/timers, exactly one presentation, blank rather than old pixels, delayed decode after close/replacement, immediate-upload exclusion and Library handoffs. Test mocks model the native transaction internally; installed macOS placement and perceived latency remain manual checks.

@@ -28,8 +28,20 @@ pub fn take_text_capture(window:tauri::WebviewWindow,app:tauri::AppHandle)->Resu
 #[derive(Serialize)]#[serde(rename_all="camelCase")]pub struct LibraryImage{pub name:String,pub image:ImagePayload,pub local_id:Option<String>,pub draft:Option<serde_json::Value>,#[serde(skip_serializing_if="Option::is_none")]pub request_id:Option<String>}
 pub fn validate_reader(label:&str)->Result<(),NativeError>{if matches!(label,"main"|"library"){Ok(())}else{Err(NativeError::new("forbidden_window","This operation belongs to Edit or Library."))}}
 pub fn require_library(label:&str)->Result<(),NativeError>{if label==LABEL{Ok(())}else{Err(NativeError::new("forbidden_window","This operation belongs to Library."))}}
-pub fn show(app:&tauri::AppHandle,label:&str)->Result<(),NativeError>{let w=app.get_webview_window(label).ok_or_else(||NativeError::new("window_failed","The requested window is unavailable."))?;let other=if label=="main"{Some("library")}else if label=="library"{Some("main")}else{None};let previous=other.and_then(|label|app.get_webview_window(label)).filter(|window|window.is_visible().unwrap_or(false));if let Some(ref window)=previous{window.hide().map_err(|_|NativeError::new("window_failed","The other view could not be hidden."))?;}let result=crate::lifecycle::bring_to_front(&w);if result.is_err(){let _=w.hide();if let Some(window)=previous{let _=window.show();}}result.map_err(|_|NativeError::new("window_failed","The window could not be shown."))}
+pub fn show(app:&tauri::AppHandle,label:&str)->Result<(),NativeError>{show_with_placement(app,label,true)}
+fn show_with_placement(app:&tauri::AppHandle,label:&str,place:bool)->Result<(),NativeError>{let w=app.get_webview_window(label).ok_or_else(||NativeError::new("window_failed","The requested window is unavailable."))?;let other=if label=="main"{Some("library")}else if label=="library"{Some("main")}else{None};let previous=other.and_then(|label|app.get_webview_window(label)).filter(|window|window.is_visible().unwrap_or(false));if let Some(ref window)=previous{window.hide().map_err(|_|NativeError::new("window_failed","The other view could not be hidden."))?;}let result=if place{crate::lifecycle::bring_to_front(&w)}else{w.unminimize().and_then(|_|w.show()).and_then(|_|w.set_focus())};if result.is_err(){let _=w.hide();if let Some(window)=previous{let _=window.show();}}result.map_err(|_|NativeError::new("window_failed","The window could not be shown."))}
 #[tauri::command]pub fn show_editor(request_id:Option<String>,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<(),NativeError>{crate::imaging::validate_window_label(window.label())?;let result=show(&app,"main");if let Some(id)=request_id.filter(|id|valid_request_id(id)){let _=app.emit_to(LABEL,"fershot-editor-open-result",serde_json::json!({"requestId":id,"success":result.is_ok()}));}result}
+// Keep sizing and showing in native code so hidden WebKit never gates an IPC reply on a paint.
+fn finish_editor_presentation(fit:Result<(),NativeError>,show:impl FnOnce()->Result<(),NativeError>)->Result<(),NativeError>{
+ if let Err(error)=fit{if error.code!="window_failed"{return Err(error);}}show()
+}
+#[tauri::command]
+pub fn present_editor(width:u32,height:u32,request_id:Option<String>,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<(),NativeError>{
+ crate::imaging::validate_window_label(window.label())?;
+ let result=finish_editor_presentation(fit_editor_window(width,height,None,window.clone()),||show_with_placement(&app,"main",false));
+ if let Some(id)=request_id.filter(|id|valid_request_id(id)){let _=app.emit_to(LABEL,"fershot-editor-open-result",serde_json::json!({"requestId":id,"success":result.is_ok()}));}
+ result
+}
 fn valid_request_id(id:&str)->bool{!id.is_empty()&&id.len()<=64&&id.bytes().all(|c|c.is_ascii_alphanumeric()||c==b'-')}
 fn read(app:&tauri::AppHandle,kind:Kind,id:&str)->Result<LibraryImage,NativeError>{let(name,image,local_id,draft)=match kind{Kind::Local=>{let(name,image,draft)=crate::local_cache::library_snapshot(app,id)?;(name,image,Some(id.to_owned()),draft)},Kind::Ftp=>{let(name,image)=crate::ftp::library_image(app,id)?;(name,image,None,None)}};Ok(LibraryImage{name,image,local_id,draft,request_id:None})}
 #[tauri::command]pub async fn library_image(kind:Kind,id:String,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<LibraryImage,NativeError>{require_library(window.label())?;tauri::async_runtime::spawn_blocking(move||read(&app,kind,&id)).await.map_err(|_|NativeError::new("worker_failed","Library loading stopped."))?}
@@ -103,4 +115,10 @@ pub async fn copy_library_images(images:Vec<String>,window:tauri::WebviewWindow,
  use super::*;
  #[test]fn show_precedes_notification(){let steps=std::cell::RefCell::new(Vec::new());reveal_text_capture(||{steps.borrow_mut().push("show");Ok::<_,()>(())},||steps.borrow_mut().push("notify")).unwrap();assert_eq!(*steps.borrow(),vec!["show","notify"]);}
  #[test]fn failed_show_does_not_signal_an_unrevealed_window(){let notified=std::cell::Cell::new(false);assert!(reveal_text_capture(||Err::<(),_>(()),||notified.set(true)).is_err());assert!(!notified.get());}
+}
+
+#[cfg(test)]mod atomic_editor_tests{
+ use super::*;
+ #[test]fn recoverable_geometry_still_presents_but_invalid_input_does_not(){let shown=std::cell::Cell::new(false);finish_editor_presentation(Err(NativeError::new("window_failed","synthetic")),||{shown.set(true);Ok(())}).unwrap();assert!(shown.get());shown.set(false);assert!(finish_editor_presentation(Err(NativeError::new("invalid_input","synthetic")),||{shown.set(true);Ok(())}).is_err());assert!(!shown.get());}
+ #[test]fn presentation_errors_are_returned_to_the_caller(){assert_eq!(finish_editor_presentation(Ok(()),||Err(NativeError::new("window_failed","synthetic"))).unwrap_err().code,"window_failed");}
 }

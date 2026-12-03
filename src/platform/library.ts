@@ -27,3 +27,6 @@ export async function copyLibraryImages(ids:readonly string[]){
 }
 
 export async function listenEditorOpenResult(handler:(result:{requestId:string;success:boolean})=>void){if(!isTauri())return()=>{};const {listen}=await import("@tauri-apps/api/event");return listen<{requestId:string;success:boolean}>("fershot-editor-open-result",event=>handler(event.payload));}
+
+/** Commit precedes this one native size/show transaction; never wait for browser frames. */
+export async function presentEditor(width:number,height:number,requestId?:string){if(isTauri())await call<void>("present_editor",{width,height,...(requestId?{requestId}:{})});window.dispatchEvent(new Event("fershot-editor-presented"));}

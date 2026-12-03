@@ -57,6 +57,7 @@
   "open_logs_folder",
   "open_preferences_window",
   "pending_documents",
+  "present_editor",
   "preview_captured_text",
   "process_image",
   "publish_update_state",

@@ -1,10 +1,12 @@
 import {useWindowActive,WindowLayoutContext} from "./window-context";
 import {useContext} from "react";
+type LastClosed={kind:"image"|"video";id:string};
 import { flushSync } from "react-dom";
 import {lazy,Suspense} from "react";
 import type {VideoDocument} from "./features/recording/model";
 import type {VideoActions} from "./features/recording/VideoWorkspace";
-import {takeVideoOpen,releaseRecordingEditor,readRecording,startRecording,failVideoOpen,listenRecording,readRecordingStatus,enqueueVideo} from "./platform/recording";
+import {takeVideoOpen,releaseRecordingEditor,readRecording,startRecording,failVideoOpen,listenRecording,readRecordingStatus,enqueueVideo,listRecordings,openRecording} from "./platform/recording";
+import {listLocalCache} from "./platform/local-cache";
 import {LoadingState} from "./components/ui/content-state";
 const VideoWorkspace=lazy(()=>import("./features/recording/VideoWorkspace"));
 import { RefreshCw } from "lucide-react";
@@ -576,24 +578,27 @@ export default function Workspace() {
     if(busyRef.current){closeAfterOperation.current=true;return;}
     closeAfterOperation.current=false;
     const revision=sessionRevision.current;busyRef.current=true;setBusy(true);
-    const closing=image?(image.localId??image.id):null;
+    const closing:LastClosed|null=videoDocument?{kind:"video",id:videoDocument.document.clip.id}:image?{kind:"image",id:image.localId??image.id}:null;
     void (async()=>{try{await preserveCurrentDraft();if(!mounted.current||sessionRevision.current!==revision)return;lastClosedLocal.current=closing;releaseVideo();setVideoDocument(null);setSelectedId(null);retainedImages.current.clear();retireUnusedImages();}catch{if(mounted.current&&sessionRevision.current===revision){setError("Draft could not be saved. Edit remains open; retry saving before closing.");await showEditor().catch(()=>{});}}finally{busyRef.current=false;closeAfterOperation.current=false;if(mounted.current)setBusy(false);}})();
   };
   useEffect(()=>{if(!busy&&closeAfterOperation.current)closeDocument.current();},[busy]);
-  // Single window: returning to an empty Edit tab reopens the last closed image from its saved Local draft,
-  // through the same native inbox as opening it from Library. Only a return from another pane triggers it,
-  // so closing the document while Edit stays visible keeps Edit empty.
-  const lastClosedLocal=useRef<string|null>(null);
+  // Single window: returning to an empty Edit tab reopens the last closed image (with its saved Local draft) or
+  // video, through the same native paths as opening it from Library. Only a return from another pane triggers
+  // it, so closing while Edit stays visible keeps Edit empty. Anything deleted meanwhile is not reopened.
+  const lastClosedLocal=useRef<LastClosed|null>(null);
   const unifiedWindow=useContext(WindowLayoutContext)?.state.mode==="unified";
   const reopenOnReturn=useRef(false),wasActive=useRef(viewActive);
   useEffect(()=>{if(viewActive&&!wasActive.current)reopenOnReturn.current=true;if(!viewActive)reopenOnReturn.current=false;wasActive.current=viewActive;},[viewActive]);
   useEffect(()=>{
-    const id=lastClosedLocal.current;
+    const last=lastClosedLocal.current;
     if(!reopenOnReturn.current||!unifiedWindow||!viewActive||busy)return;
     reopenOnReturn.current=false;
-    if(image||videoDocument||!id)return;
+    if(image||videoDocument||!last)return;
     lastClosedLocal.current=null;
-    void editLibraryImage("local",id).catch(()=>{/* Expired or removed from Local: stay empty, as before. */});
+    void (async()=>{
+      if(last.kind==="video"){if((await listRecordings()).some(clip=>clip.id===last.id))await openRecording(last.id);}
+      else if((await listLocalCache()).some(entry=>entry.id===last.id))await editLibraryImage("local",last.id);
+    })().catch(()=>{/* Unavailable: stay empty, as before. */});
   },[unifiedWindow,viewActive,busy,image,videoDocument]);
   useEffect(()=>{let live=true;let off:(()=>void)|undefined;void listenLibrary("fershot-editor-closed",()=>closeDocument.current()).then(dispose=>{if(live)off=dispose;else dispose();});return()=>{live=false;off?.();};},[]);
 

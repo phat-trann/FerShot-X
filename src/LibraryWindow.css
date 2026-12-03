@@ -82,3 +82,6 @@
 .library-window .library-row[aria-current=true] { background: rgba(37,126,254,.2); border-color: rgba(37,126,254,.45); }
 .library-window .library-row[aria-current=true]:hover { background: rgba(37,126,254,.26); }
 .library-window .library-row[aria-current=true] .library-row-info > :is(span,time) { color: var(--text-secondary); }
+
+/* The selection bar is the sidebar's bottom row: same height as the preview metadata footer beside it. */
+.library-window .library-sidebar > .library-bulk-actions { box-sizing: border-box; flex: 0 0 var(--library-footer-height); height: var(--library-footer-height); min-height: var(--library-footer-height); padding-block: 0; }

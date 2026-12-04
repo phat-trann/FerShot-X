@@ -22,6 +22,8 @@ pub enum CaptureCompletion {
     Opened,
     Copied,
     Saved,
+    Uploaded,
+    UploadFailed,
 }
 
 impl CaptureCompletion {
@@ -31,6 +33,8 @@ impl CaptureCompletion {
             Self::Opened => "Capture opened in editor.",
             Self::Copied => "Capture copied to clipboard.",
             Self::Saved => "Capture saved to storage.",
+            Self::Uploaded => "Upload complete. Link copied to clipboard.",
+            Self::UploadFailed => "Upload failed. See Library → FTP to retry.",
         }
     }
 }

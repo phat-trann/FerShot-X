@@ -1,4 +1,4 @@
-# FerShot X 2.0.6
+# FerShot X 2.1.0
 
 Capture, annotate and share screenshots or screen recordings from your Mac’s menu bar. Keep editable Local drafts or upload to your own FTP server and copy a ready-to-share link.
 
@@ -17,6 +17,8 @@ The app is signed with a self-signed certificate and is not Apple-notarized. mac
 ## Capture and edit
 
 Choose **Capture Screen**, **Capture Area** or **Scrolling Capture** from the menu-bar menu. **More** includes repeat-area and window capture, Open File and Load From Clipboard. Capture Screen uses the display under the pointer. Press Escape to cancel an ordinary capture or finish a scrolling capture with the images collected so far. Scrolling capture stops by itself at the end of the page or at its maximum length (about 16 megapixels, up to 16,384 pixels tall); if later frames do not line up, it keeps the part that did and tells you why.
+
+**More → Capture Screen in 3/5/10 Seconds** counts down in the menu bar, then captures the screen, useful for open menus and tooltips. **More → Upload Clipboard Image** uploads the image on the clipboard to FTP, copies its link and shows a notification.
 
 A captured image opens in Edit. Draw arrows, rectangles, ellipses or freehand strokes; add text, counters, highlights, spotlights, magnifiers or editable blur. Use **Add Image** to insert another file or capture into the current image.
 
@@ -42,7 +44,7 @@ Screen recording requires **macOS 15 or later**. Screenshot support keeps its ex
 
 In **Settings → General → Screen recording**, enable system audio and/or microphone, and choose whether to keep mouse metadata. Microphone permission is requested only when enabled. Mouse positions/click states are collected only during recording; no keyboard contents are recorded.
 
-Video Edit uses a layered timeline for video, audio, cursor, clicks, highlights, text, arrows, solid covers and image layers. Drag clips or their edges, split at the playhead (⌘B), duplicate (⌘D), hide/lock layers or ripple-delete a video section across unlocked tracks. Cursor and click layers can be duplicated or removed when mouse metadata exists. Silent recordings have no Audio layer. Drag the dark edge regions in the timeline to trim the exported start/end; nearby clip boundaries snap with a guide. Hold Option to bypass snapping. The gutter Select Layer icon selects a layer independently of Hide and Lock. Select a Cursor layer to choose macOS Arrow artwork or Custom Arrow; cursors already embedded in video pixels cannot be removed. Drafts retain these edits in Local history. Copy shares an edited video file; Save writes an MP4 without overwriting existing files; Upload (⌘S) exports edits, copies the predicted URL and starts the existing FTP queue. Exporting can take time; the spinner stays visible until the operation finishes. Unchanged videos without visible effects reuse the original MP4 rather than encoding again.
+Video Edit uses a layered timeline for video, audio, cursor, clicks, highlights, text, arrows, solid covers and image layers. Drag clips or their edges, split at the playhead (⌘B), duplicate (⌘D), hide/lock layers or ripple-delete a video section across unlocked tracks. Cursor and click layers can be duplicated or removed when mouse metadata exists. Silent recordings have no Audio layer. Drag the dark edge regions in the timeline to trim the exported start/end; nearby clip boundaries snap with a guide. Hold Option to bypass snapping. The gutter Select Layer icon selects a layer independently of Hide and Lock. Select a Cursor layer to choose macOS Arrow artwork or Custom Arrow; cursors already embedded in video pixels cannot be removed. Drafts retain these edits in Local history. Copy shares an edited video file; Save writes an MP4 without overwriting existing files; **Save as GIF** writes a looping, silent GIF (10 fps, longest side up to 720 px) of edits up to 60 seconds long; Upload (⌘S) exports edits, copies the predicted URL and starts the existing FTP queue. Exporting can take time; the spinner stays visible until the operation finishes. Unchanged videos without visible effects reuse the original MP4 rather than encoding again.
 
 Local history retains the original recording and editable draft for 30 days (up to 200 recordings and a 5 GiB original-video budget). Recording is bounded to 30 minutes, 1080p/30fps and approximately 1 GiB. Completed FTP jobs retain a thumbnail; HTTPS video previews use a bounded temporary disk cache and existing HTTP credentials. Remote video edits start from the published MP4: local cursor metadata and separate effect layers are not uploaded.
 
@@ -68,7 +70,7 @@ Scripts and AI agents can upload images and get their URLs back, for example scr
 fershot upload screenshot.png
 ```
 
-prints the public URL (one line per file; `--json` returns per-file results and errors). PNG or JPEG, up to 50 files of 20 MiB each; exit code 0 means every file uploaded. Uploads use your Uploading settings and appear in Library → FTP marked with a blue terminal icon. Settings → CLI also shows a ready-made instruction to give your AI agent.
+prints the public URL (one line per file; `--json` returns per-file results and errors; `--copy` also copies the URLs). `fershot capture --area` lets you select an area and prints the PNG path (`--upload` prints its URL; `--window`/`--screen` change the mode). FerShot X opens in the background if it is not running. PNG or JPEG, up to 50 files of 20 MiB each; exit code 0 means every file uploaded. Uploads use your Uploading settings and appear in Library → FTP marked with a blue terminal icon. Settings → CLI also shows a ready-made instruction to give your AI agent, and `fershot mcp` runs an MCP server with `upload_images` and `capture_screenshot` tools (for Claude Code: `claude mcp add fershot -- ~/.local/bin/fershot mcp`).
 
 ## Library
 
@@ -129,4 +131,4 @@ No placeholder screenshots are displayed until these files are supplied.
 
 ## Development and release notes
 
-See [development instructions](docs/DEVELOPMENT.md), [2.0.6 release notes](docs/releases/2.0.6.md) and [updater configuration](docs/releases/UPDATES.md). UI conventions are documented in the [interface system](docs/design/INTERFACE.md). Third-party notices are in [docs/third-party](docs/third-party).
+See [development instructions](docs/DEVELOPMENT.md), [2.1.0 release notes](docs/releases/2.1.0.md) and [updater configuration](docs/releases/UPDATES.md). UI conventions are documented in the [interface system](docs/design/INTERFACE.md). Third-party notices are in [docs/third-party](docs/third-party).

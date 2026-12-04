@@ -17,9 +17,10 @@ test("CLI tab turns command-line uploads on and installs the fershot command",as
  const allow=pane.getByRole("checkbox",{name:"Allow command-line uploads"});await expect(allow).not.toBeChecked();
  await expect(pane.locator("pre").first()).toContainText('"/Applications/FerShot X.app/Contents/MacOS/FerShot X" upload screenshot.png');
  await allow.click();await expect(allow).toBeChecked();expect((await calls(page,"set_cli_access"))[0].args).toEqual({enabled:true});
- await pane.getByRole("button",{name:"Install Command"}).click();await expect(pane.getByText("/Users/me/.local/bin/fershot")).toBeVisible();
+ await pane.getByRole("button",{name:"Install Command"}).click();await expect(pane.locator(".cli-note code")).toHaveText("/Users/me/.local/bin/fershot");
  await expect(pane.locator("pre").first()).toHaveText("fershot upload screenshot.png");await expect(pane.getByRole("button",{name:"Reinstall Command"})).toBeVisible();
  await expect(pane.getByText("fershot upload <file>",{exact:false})).toBeVisible();
+ await expect(pane.getByText("claude mcp add fershot -- /Users/me/.local/bin/fershot mcp")).toBeVisible();await expect(pane.getByText("fershot capture --area --upload --copy")).toBeVisible();
  await page.screenshot({path:"artifacts/review-2.0/cli-settings.png",fullPage:true});
 });
 test("a command folder missing from PATH is explained",async({page})=>{

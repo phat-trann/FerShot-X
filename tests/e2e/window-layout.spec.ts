@@ -186,3 +186,13 @@ test("choosing a zoom action does not leave the Zoom hint showing",async({page})
  await page.getByRole("button",{name:"Zoom controls"}).click();await page.keyboard.press("Escape");await page.mouse.move(400,420);
  await expect(page.getByRole("tooltip")).toHaveCount(0);
 });
+test("Quit saves the open draft before telling native it may exit",async({page})=>{
+ await unified(page);await openLocal(page);await page.keyboard.press("r");const stage=(await page.getByTestId("advanced-workbench-stage").boundingBox())!;
+ await page.mouse.move(stage.x+stage.width/2-30,stage.y+stage.height/2-20);await page.mouse.down();await page.mouse.move(stage.x+stage.width/2+30,stage.y+stage.height/2+20,{steps:4});await page.mouse.up();
+ const before=(await calls(page,"local_cache_save_draft")).length;
+ await expect.poll(async()=>(await calls(page,"plugin:event|listen")).some((call:any)=>call.args.event==="fershot-before-quit")).toBe(true);
+ await page.evaluate(()=>(window as any).__EMIT__("fershot-before-quit"));
+ await expect.poll(async()=>(await calls(page,"quit_ready")).length).toBe(1);
+ const order=await page.evaluate(()=>(window as any).__CALLS__.map((call:any)=>call.command).filter((c:string)=>c==="local_cache_save_draft"||c==="quit_ready"));
+ expect((await calls(page,"local_cache_save_draft")).length).toBeGreaterThan(before);expect(order.lastIndexOf("local_cache_save_draft")).toBeLessThan(order.indexOf("quit_ready"));
+});

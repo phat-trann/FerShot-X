@@ -27,6 +27,7 @@ Installed capture, audio sync, permissions, native region selection and real FTP
 - Thumbnails are generated after delivery, rereading the latest draft under the document lock.
 - Immediate upload is frozen at Start and carried only on capture-generated entries; Library reopening never auto-uploads. Failed preparation opens the editable original and keeps any queued job for retry.
 - Unchanged video with no visible overlay uploads the original MP4; trim, mute or visible effects require export.
+- Save as GIF (`recording_save_gif`, ImagePlay icon, no shortcut) renders the draft through the same export as Save/Copy/Upload, then samples that MP4 with AVAssetImageGenerator (zero tolerance) at 10 fps, scales the longest side to at most 720 px (never upscaled) and writes an infinitely looping GIF with ImageIO (0.1 s per frame, no audio). Trimmed durations over 60 s are refused before the save dialog. Frames stream to the encoder; output is a temp file beside the destination, persisted without overwriting and removed on failure.
 
 ## Storage and Library
 
@@ -59,7 +60,7 @@ Installed capture, audio sync, permissions, native region selection and real FTP
 
 ## Annotations
 
-- Toolbar order uses integer CSS `order`: Copy/Save/Upload (0–2), Select/Highlight/Arrow/Text/Cover (10–14), history (20–22).
+- Toolbar order uses integer CSS `order`: Copy/Save/Save as GIF/Upload (0–3), Select/Highlight/Arrow/Text/Cover (10–14), history (20–22).
 - Text, Arrow and Cover are timed annotations with their own timeline kinds. Text uses a focused shared Textarea: Enter/blur commits, Shift+Enter newline, Escape cancels; double-click or Edit Text reopens. Arrow stores endpoints; Cover is an opaque fill with no opacity control.
 - Export bakes highlights, cursor/clicks, text, arrows, covers and image layers with Core Animation; CATextLayer is displayed explicitly before export.
 - Image drags snap edges/centers to other elements and matching canvas anchors (zoom-adjusted 6px capture, 11px release), with dashed target outlines, alignment lines and badges on the non-exported overlay; cleared on end, cancel or blur.

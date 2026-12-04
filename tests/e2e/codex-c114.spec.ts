@@ -3,7 +3,7 @@ import {mock} from "./helpers/v1-ipc";
 
 async function openSettings(page:Page){const pending=page.waitForEvent("popup");await page.evaluate(()=>window.open("/?preferences&tab=hotkeys","shortcut-settings"));const settings=await pending;await settings.setViewportSize({width:532,height:637});return settings;}
 
-test("hotkey capsules match the seven-row layout and retain immediate assignments after reopening Settings",async({page})=>{
+test("hotkey capsules match the grouped eleven-row layout and retain immediate assignments after reopening Settings",async({page})=>{
   await mock(page);await page.goto("/?editor");
   let settings=await openSettings(page);
   const full=()=>settings.getByRole("button",{name:"Record shortcut for Fullscreen screenshot",exact:true});
@@ -12,9 +12,13 @@ test("hotkey capsules match the seven-row layout and retain immediate assignment
   await expect(settings.getByRole("button",{name:"Record shortcut for Area screenshot",exact:true})).toHaveText("⇧⌘2");
   await settings.close();settings=await openSettings(page);await expect(full()).toHaveText("⇧⌘1");
   await expect(settings.getByRole("button",{name:"Record shortcut for Area screenshot",exact:true})).toHaveText("⇧⌘2");
-  await expect(settings.locator(".fershot-shortcuts-v2-panel__label")).toHaveText(["Fullscreen screenshot","Area screenshot","Repeat area screenshot","Any window screenshot","Active window screenshot","Scrolling screenshot","Show FerShot X"]);
-  await expect(settings.locator(".shortcut-recorder")).toHaveCount(7);
-  await expect(settings.getByRole("button",{name:"Record shortcut for Repeat area screenshot",exact:true})).toHaveCSS("color","rgb(164, 164, 168)");
+  await expect(settings.locator(".fershot-shortcuts-v2-panel h3")).toHaveText(["Screenshots","Recording","App"]);
+  await expect(settings.locator(".fershot-shortcuts-v2-panel__label")).toHaveText(["Fullscreen screenshot","Area screenshot","Repeat area screenshot","Any window screenshot","Active window screenshot","Scrolling screenshot","Copy Text","Fullscreen recording","Area recording","Stop recording","Show FerShot X"]);
+  await expect(settings.locator(".shortcut-recorder")).toHaveCount(11);
+  await settings.mouse.move(0,0);
+  const repeat=settings.getByRole("button",{name:"Record shortcut for Repeat area screenshot",exact:true});
+  await expect(repeat).toHaveCSS("color","rgb(164, 164, 168)");await expect(repeat).toHaveText("Record Shortcut");await expect(repeat).toHaveCSS("border-top-style","dashed");
+  expect(await repeat.locator(".shortcut-recorder__text").evaluate(node=>getComputedStyle(node,"::after").content)).toBe('"—"');
   await expect(settings.getByRole("button",{name:/Install Shortcuts|Remove Shortcuts/})).toHaveCount(0);
   expect(await settings.locator(".preferences-content").evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
   await settings.screenshot({path:"artifacts/qa/C114-hotkey-rows.png",animations:"disabled"});

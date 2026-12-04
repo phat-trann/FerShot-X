@@ -38,6 +38,8 @@ pub fn on_event(app: &tauri::AppHandle, event: tauri::menu::MenuEvent) {
     if matches!(action,"record-screen"|"record-area"|"record-stop"){crate::shortcuts::dispatch_action(app,action,true);return;}
     if action == "check-updates" { let _=crate::preferences_window::open_tab(app,Some("updates"));let _=crate::updates::request(app,crate::updates::Action::Check);return; }
     if action == "open-preferences" { let _ = crate::preferences_window::open(app); return; }
+    if action == "upload-clipboard" { crate::clipboard_import::upload_clipboard(app); return; }
+    if let Some(seconds) = action.strip_prefix("capture-timed-").and_then(|value| value.parse::<u64>().ok()).filter(|value| matches!(value, 3 | 5 | 10)) { if !crate::recording::active(app) { crate::menu_bar::start_timed_capture(app, seconds); } return; }
     if action=="capture-instant-upload"{let app=app.clone();tauri::async_runtime::spawn_blocking(move||{if crate::capture_upload::toggle(&app).is_err(){crate::menu_bar::update_capture_upload(&app,crate::capture_upload::read(&app).unwrap_or(false));crate::diagnostics::record(&app,crate::diagnostics::Area::Settings,crate::diagnostics::Event::Failed,crate::diagnostics::Code::SettingsFailed);let _=crate::library_window::show(&app,"main");let _=app.emit_to("main","fershot-menu-action","capture-upload-setting-failed");}});return;}
     if action == "launch-startup" {
         let app=app.clone();

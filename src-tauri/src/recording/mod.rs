@@ -3,6 +3,7 @@ pub mod model;
 pub mod timeline;
 mod storage;
 mod finalized;
+mod gif;
 #[cfg(target_os="macos")]mod capture;
 #[cfg(target_os="macos")]mod guide;
 #[cfg(target_os="macos")]mod render;
@@ -11,7 +12,7 @@ use model::*;
 use crate::imaging::{NativeError,NativeJobs};
 use std::sync::{Mutex,mpsc};
 use tauri::{Manager,Emitter};
-#[derive(Default)]pub struct RecordingStore{preview_pins:Mutex<std::collections::HashMap<String,usize>>,editors:Mutex<std::collections::HashMap<String,String>>,uploaded:Mutex<std::collections::HashSet<(String,String)>>,maintenance:std::sync::atomic::AtomicU8,documents:Mutex<()>,exit_pending:std::sync::atomic::AtomicBool,pending:Mutex<std::collections::VecDeque<VideoOpen>>,active:std::sync::Arc<Mutex<Option<mpsc::Sender<bool>>>>,status:Mutex<RecordingStatus>}
+#[derive(Default)]pub struct RecordingStore{preview_pins:Mutex<std::collections::HashMap<(String,String),usize>>,editors:Mutex<std::collections::HashMap<String,String>>,uploaded:Mutex<std::collections::HashSet<(String,String)>>,maintenance:std::sync::atomic::AtomicU8,documents:Mutex<()>,exit_pending:std::sync::atomic::AtomicBool,pending:Mutex<std::collections::VecDeque<VideoOpen>>,active:std::sync::Arc<Mutex<Option<mpsc::Sender<bool>>>>,status:Mutex<RecordingStatus>}
 // One lease owns both the capture job and stop sender through finalization.
 // Unwinding a failed worker must never leave the app permanently recording.
 struct RecordingLease{active:std::sync::Arc<Mutex<Option<mpsc::Sender<bool>>>>,_job:crate::imaging::JobGuard}
@@ -25,20 +26,20 @@ pub fn ensure_idle(app:&tauri::AppHandle)->Result<(),NativeError>{if active(app)
 pub fn capture_action(action:&str)->bool{action.starts_with("capture-")&&!matches!(action,"capture-instant-upload"|"capture-upload-setting-failed")||matches!(action,"record-screen"|"record-area"|"ocr-capture")}
 #[derive(Clone,serde::Serialize)]#[serde(rename_all="camelCase")]pub struct VideoOpen{pub id:String,pub request_id:Option<String>,pub upload_immediately:bool}
 fn queue_open(app:&tauri::AppHandle,id:String,request_id:Option<String>)->Result<(),NativeError>{queue_delivery(app,id,request_id,false)?;let _=app.emit_to("main","fershot-video-open",());Ok(())}
-fn queue_delivery(app:&tauri::AppHandle,id:String,request_id:Option<String>,upload_immediately:bool)->Result<(),NativeError>{let state=app.state::<RecordingStore>();let mut pending=state.pending.lock().map_err(|_|failed())?;if pending.len()>=4{return Err(NativeError::new("busy","Finish opening the pending videos first."))}pending.push_back(VideoOpen{id,request_id,upload_immediately});Ok(())}
+fn queue_delivery(app:&tauri::AppHandle,id:String,request_id:Option<String>,upload_immediately:bool)->Result<(),NativeError>{let state=app.state::<RecordingStore>();let mut pending=state.pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner);if pending.len()>=4{return Err(NativeError::new("busy","Finish opening the pending videos first."))}pending.push_back(VideoOpen{id,request_id,upload_immediately});Ok(())}
 #[tauri::command]
 pub async fn recording_take(lease:String,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<Option<VideoOpen>,NativeError>{
  crate::imaging::validate_window_label(window.label())?;
  if !valid_id(&lease){return Err(invalid())}
  tauri::async_runtime::spawn_blocking(move||{
-  let state=app.state::<RecordingStore>();let _documents=state.documents.lock().map_err(|_|failed())?;
+  let state=app.state::<RecordingStore>();let _documents=state.documents.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
   take_for_editor(&state,lease)
  }).await.map_err(|_|failed())?
 }
 fn take_for_editor(state:&RecordingStore,lease:String)->Result<Option<VideoOpen>,NativeError>{
- let mut pending=state.pending.lock().map_err(|_|failed())?;
+ let mut pending=state.pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
  if let Some(video)=pending.front(){
-  let mut editors=state.editors.lock().map_err(|_|failed())?;
+  let mut editors=state.editors.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
   if editors.len()>=8||editors.contains_key(&lease){return Err(NativeError::new("busy","Finish opening pending videos first."));}
   editors.insert(lease,video.id.clone());
  }
@@ -51,7 +52,7 @@ fn reader(label:&str)->Result<(),NativeError>{crate::library_window::validate_re
 #[tauri::command]pub fn read_recording_settings(window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<RecordingSettings,NativeError>{crate::preferences_window::validate_label(window.label())?;settings(&app)}
 fn settings(app:&tauri::AppHandle)->Result<RecordingSettings,NativeError>{let p=app.path().app_config_dir().map_err(|_|failed())?.join("recording-settings-v1.json");if !p.exists(){return Ok(RecordingSettings::default())}let m=std::fs::symlink_metadata(&p).map_err(|_|failed())?;if !m.is_file()||m.file_type().is_symlink()||m.len()>1024{return Err(failed())}serde_json::from_slice(&std::fs::read(p).map_err(|_|failed())?).map_err(|_|failed())}
 #[tauri::command]pub fn save_recording_settings(value:RecordingSettings,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<RecordingSettings,NativeError>{crate::preferences_window::validate_label(window.label())?;let p=app.path().app_config_dir().map_err(|_|failed())?;std::fs::create_dir_all(&p).map_err(|_|failed())?;storage::write(&p.join("recording-settings-v1.json"),&serde_json::to_vec(&value).map_err(|_|failed())?)?;Ok(value)}
-#[tauri::command]pub fn read_recording_status(window:tauri::WebviewWindow,store:tauri::State<'_,RecordingStore>)->Result<RecordingStatus,NativeError>{reader(window.label())?;Ok(store.status.lock().map_err(|_|failed())?.clone())}
+#[tauri::command]pub fn read_recording_status(window:tauri::WebviewWindow,store:tauri::State<'_,RecordingStore>)->Result<RecordingStatus,NativeError>{reader(window.label())?;Ok(store.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone())}
 #[tauri::command]pub async fn recording_list(window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<Vec<storage::LibraryClip>,NativeError>{reader(window.label())?;tauri::async_runtime::spawn_blocking(move||storage::list(&app)).await.map_err(|_|failed())?}
 pub(crate) fn recover_history(app:&tauri::AppHandle){
  #[cfg(target_os="macos")]{
@@ -84,15 +85,15 @@ fn maintain_history(app:&tauri::AppHandle,state:&RecordingStore)->Result<(),Nati
 }
 #[cfg(target_os="macos")]
 fn maintain_history_pass(app:&tauri::AppHandle,state:&RecordingStore)->Result<(),NativeError>{
- let _documents=state.documents.lock().map_err(|_|failed())?;
- let mut pinned=state.preview_pins.lock().map_err(|_|failed())?.keys().cloned().collect::<std::collections::HashSet<_>>();
- pinned.extend(state.pending.lock().map_err(|_|failed())?.iter().map(|video|video.id.clone()));
- pinned.extend(state.editors.lock().map_err(|_|failed())?.values().cloned());
+ let _documents=state.documents.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+ let mut pinned=state.preview_pins.lock().unwrap_or_else(std::sync::PoisonError::into_inner).keys().map(|(_,id)|id.clone()).collect::<std::collections::HashSet<_>>();
+ pinned.extend(state.pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().map(|video|video.id.clone()));
+ pinned.extend(state.editors.lock().unwrap_or_else(std::sync::PoisonError::into_inner).values().cloned());
  // Scanning and recovery only touch inactive files under the documents lock; they must never hold
  // NativeJobs, or a user capture started meanwhile would wait or fail while Edit is hidden.
  let mut changed=storage::recover(app).unwrap_or(0)>0;
  let expired=storage::expired_ids(app,&pinned).unwrap_or_default();
- let mut uploaded=state.uploaded.lock().map_err(|_|failed())?;
+ let mut uploaded=state.uploaded.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
  // A completed older export never owns edits saved after its frozen snapshot.
  uploaded.retain(|(id,revision)|pinned.contains(id)||storage::read_light(app,id).is_ok_and(|doc|uploaded_snapshot_matches(&doc,revision)));
  let exported=uploaded.iter().filter(|(id,_)|!pinned.contains(id)).cloned().collect::<Vec<_>>();
@@ -105,11 +106,11 @@ fn maintain_history_pass(app:&tauri::AppHandle,state:&RecordingStore)->Result<()
  Ok(())
 }
 
-#[tauri::command]pub async fn recording_document(id:String,preview:Option<bool>,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<VideoDocument,NativeError>{reader(window.label())?;let editor=window.label()=="main"&&!preview.unwrap_or(false);tauri::async_runtime::spawn_blocking(move||{let state=app.state::<RecordingStore>();let _lock=state.documents.lock().map_err(|_|failed())?;let mut doc=storage::read(&app,&id)?;if !editor{*state.preview_pins.lock().map_err(|_|failed())?.entry(id.clone()).or_default()+=1;}if doc.clip.has_audio.is_none(){if let Ok(has_audio)=inspect_audio(std::path::Path::new(&doc.clip.media_path)){doc.clip.has_audio=Some(has_audio);if let Ok(mut current)=storage::read(&app,&id){current.clip.has_audio=Some(has_audio);let _=storage::save(&app,&current);doc=current;}}}Ok(doc)}).await.map_err(|_|failed())?}
+#[tauri::command]pub async fn recording_document(id:String,preview:Option<bool>,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<VideoDocument,NativeError>{reader(window.label())?;let editor=window.label()=="main"&&!preview.unwrap_or(false);let owner=window.label().to_owned();tauri::async_runtime::spawn_blocking(move||{let state=app.state::<RecordingStore>();let _lock=state.documents.lock().unwrap_or_else(std::sync::PoisonError::into_inner);let mut doc=storage::read(&app,&id)?;if !editor{*state.preview_pins.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry((owner,id.clone())).or_default()+=1;}if doc.clip.has_audio.is_none(){if let Ok(has_audio)=inspect_audio(std::path::Path::new(&doc.clip.media_path)){doc.clip.has_audio=Some(has_audio);if let Ok(mut current)=storage::read(&app,&id){current.clip.has_audio=Some(has_audio);let _=storage::save(&app,&current);doc=current;}}}Ok(doc)}).await.map_err(|_|failed())?}
 // Draft writes and deletion fsync/remove folders under the documents lock; keep them off the main thread.
-#[tauri::command]pub async fn recording_save_draft(id:String,draft:VideoDraft,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<(),NativeError>{crate::imaging::validate_window_label(window.label())?;tauri::async_runtime::spawn_blocking(move||{let state=app.state::<RecordingStore>();let _lock=state.documents.lock().map_err(|_|failed())?;let mut doc=storage::read_light(&app,&id)?;draft.validate(doc.clip.duration_ms)?;doc.draft=draft;storage::save(&app,&doc)?;let _=app.emit("fershot-library-updated","video");Ok(())}).await.map_err(|_|failed())?}
-#[tauri::command]pub async fn recording_remove(id:String,window:tauri::WebviewWindow,app:tauri::AppHandle,jobs:tauri::State<'_,NativeJobs>)->Result<(),NativeError>{reader(window.label())?;let job=jobs.acquire()?;tauri::async_runtime::spawn_blocking(move||{let _job=job;let state=app.state::<RecordingStore>();let _lock=state.documents.lock().map_err(|_|failed())?;if state.editors.lock().map_err(|_|failed())?.values().any(|video|video==&id)||state.pending.lock().map_err(|_|failed())?.iter().any(|video|video.id==id){return Err(NativeError::new("busy","Close this video in Edit before deleting it."))}storage::remove(&app,&id)?;let _=app.emit("fershot-library-updated","video");Ok(())}).await.map_err(|_|failed())?}
-#[tauri::command]pub fn stop_recording(window:tauri::WebviewWindow,store:tauri::State<'_,RecordingStore>)->Result<(),NativeError>{crate::imaging::validate_window_label(window.label())?;if let Some(sender)=store.active.lock().map_err(|_|failed())?.as_ref(){sender.send(false).map_err(|_|failed())?;}Ok(())}
+#[tauri::command]pub async fn recording_save_draft(id:String,draft:VideoDraft,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<(),NativeError>{crate::imaging::validate_window_label(window.label())?;tauri::async_runtime::spawn_blocking(move||{let state=app.state::<RecordingStore>();let _lock=state.documents.lock().unwrap_or_else(std::sync::PoisonError::into_inner);let mut doc=storage::read_light(&app,&id)?;draft.validate(doc.clip.duration_ms)?;doc.draft=draft;storage::save(&app,&doc)?;let _=app.emit("fershot-library-updated","video");Ok(())}).await.map_err(|_|failed())?}
+#[tauri::command]pub async fn recording_remove(id:String,window:tauri::WebviewWindow,app:tauri::AppHandle,jobs:tauri::State<'_,NativeJobs>)->Result<(),NativeError>{reader(window.label())?;let job=jobs.acquire()?;tauri::async_runtime::spawn_blocking(move||{let _job=job;let state=app.state::<RecordingStore>();let _lock=state.documents.lock().unwrap_or_else(std::sync::PoisonError::into_inner);if state.editors.lock().unwrap_or_else(std::sync::PoisonError::into_inner).values().any(|video|video==&id)||state.pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().any(|video|video.id==id){return Err(NativeError::new("busy","Close this video in Edit before deleting it."))}storage::remove(&app,&id)?;let _=app.emit("fershot-library-updated","video");Ok(())}).await.map_err(|_|failed())?}
+#[tauri::command]pub fn stop_recording(window:tauri::WebviewWindow,store:tauri::State<'_,RecordingStore>)->Result<(),NativeError>{crate::imaging::validate_window_label(window.label())?;if let Some(sender)=store.active.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref(){sender.send(false).map_err(|_|failed())?;}Ok(())}
 pub fn active(app:&tauri::AppHandle)->bool{app.state::<RecordingStore>().active.lock().map(|v|v.is_some()).unwrap_or(true)}
 pub fn stop_from_menu(app:&tauri::AppHandle){if let Ok(active)=app.state::<RecordingStore>().active.lock(){if let Some(tx)=active.as_ref(){let _=tx.send(false);}}}
 #[tauri::command]pub async fn start_recording(mode:Option<RecordingMode>,window:tauri::WebviewWindow,app:tauri::AppHandle,jobs:tauri::State<'_,NativeJobs>)->Result<(),NativeError>{
@@ -203,12 +204,37 @@ fn run(app:&tauri::AppHandle,display:crate::display_capture::DisplayTarget,mode:
 pub(crate) struct PreparedVideo{pub doc:VideoDocument,pub path:std::path::PathBuf,pub poster:String}
 pub(crate) fn prepare_upload(app:&tauri::AppHandle,request:ExportRequest)->Result<PreparedVideo,NativeError>{
  let mut doc=storage::read(app,&request.id)?;request.draft.validate(doc.clip.duration_ms)?;doc.draft=request.draft;
- #[cfg(target_os="macos")]{let folder=storage::folder(app,&request.id)?;let path=render::export(&doc,&folder)?;let poster=if path==std::path::Path::new(&doc.clip.media_path)&&!doc.clip.poster.is_empty(){doc.clip.poster.clone()}else{render::poster(&path)?};let state=app.state::<RecordingStore>();let _lock=state.documents.lock().map_err(|_|failed())?;storage::save(app,&doc)?;Ok(PreparedVideo{doc,path,poster})}
+ #[cfg(target_os="macos")]{let folder=storage::folder(app,&request.id)?;let path=render::export(&doc,&folder)?;let poster=if path==std::path::Path::new(&doc.clip.media_path)&&!doc.clip.poster.is_empty(){doc.clip.poster.clone()}else{render::poster(&path)?};let state=app.state::<RecordingStore>();let _lock=state.documents.lock().unwrap_or_else(std::sync::PoisonError::into_inner);storage::save(app,&doc)?;Ok(PreparedVideo{doc,path,poster})}
  #[cfg(not(target_os="macos"))]{let _=doc;Err(failed())}
 }
 #[tauri::command]pub async fn recording_save(request:ExportRequest,window:tauri::WebviewWindow,app:tauri::AppHandle,jobs:tauri::State<'_,NativeJobs>)->Result<bool,NativeError>{
  crate::imaging::validate_window_label(window.label())?;let guard=jobs.acquire()?;
  tauri::async_runtime::spawn_blocking(move||{use tauri_plugin_dialog::DialogExt;let _guard=guard;let doc=storage::read(&app,&request.id)?;let selected=app.dialog().file().set_parent(&window).set_title("Save video").set_file_name(&doc.clip.name).add_filter("MP4 video",&["mp4"]).blocking_save_file();let Some(selected)=selected else{return Ok(false)};let mut path=selected.into_path().map_err(|_|failed())?;if path.extension().is_none(){path.set_extension("mp4");}if !path.extension().is_some_and(|ext|ext.eq_ignore_ascii_case("mp4")){return Err(NativeError::new("invalid_extension","Choose an MP4 filename."))}let prepared=prepare_upload(&app,request)?;let parent=path.parent().ok_or_else(failed)?;let mut temp=tempfile::NamedTempFile::new_in(parent).map_err(|_|failed())?;let mut input=std::fs::File::open(prepared.path).map_err(|_|failed())?;std::io::copy(&mut input,&mut temp).map_err(|_|failed())?;temp.as_file().sync_all().map_err(|_|failed())?;temp.persist_noclobber(path).map_err(|_|NativeError::new("save_failed","Choose a new filename. Existing files are never overwritten."))?;Ok(true)}).await.map_err(|_|failed())?
+}
+/// Saves the edited recording as a looping GIF. The draft is rendered by the same export path as
+/// Save/Copy/Upload; GIF frames are then sampled from that MP4 at 10 fps.
+#[tauri::command]pub async fn recording_save_gif(request:ExportRequest,window:tauri::WebviewWindow,app:tauri::AppHandle,jobs:tauri::State<'_,NativeJobs>)->Result<bool,NativeError>{
+ crate::imaging::validate_window_label(window.label())?;let guard=jobs.acquire()?;
+ tauri::async_runtime::spawn_blocking(move||{
+  use tauri_plugin_dialog::DialogExt;let _guard=guard;
+  let doc=storage::read(&app,&request.id)?;request.draft.validate(doc.clip.duration_ms)?;
+  // Refuse before asking for a destination or encoding anything.
+  let trimmed=request.draft.end_ms-request.draft.start_ms;gif::plan(trimmed,doc.clip.width,doc.clip.height)?;
+  let selected=app.dialog().file().set_parent(&window).set_title("Save GIF").set_file_name(gif::file_name(&doc.clip.name)).add_filter("GIF image",&["gif"]).blocking_save_file();
+  let Some(selected)=selected else{return Ok(false)};
+  let mut path=selected.into_path().map_err(|_|gif::failed())?;if path.extension().is_none(){path.set_extension("gif");}
+  if !path.extension().is_some_and(|ext|ext.eq_ignore_ascii_case("gif")){return Err(NativeError::new("invalid_extension","Choose a GIF filename."))}
+  let prepared=prepare_upload(&app,request)?;
+  #[cfg(target_os="macos")]{
+   let(width,height,duration)=render::describe(&prepared.path)?;let plan=gif::plan(duration.min(trimmed),width,height)?;
+   let parent=path.parent().ok_or_else(gif::failed)?;
+   // Encode into a hidden temp file beside the destination; it is removed on any failure.
+   let temp=tempfile::Builder::new().prefix(".fershot-").suffix(".gif").tempfile_in(parent).map_err(|_|gif::failed())?;
+   gif::write(&prepared.path,&plan,temp.path())?;temp.as_file().sync_all().map_err(|_|gif::failed())?;
+   temp.persist_noclobber(path).map_err(|_|NativeError::new("save_failed","Choose a new filename. Existing files are never overwritten."))?;Ok(true)
+  }
+  #[cfg(not(target_os="macos"))]{let _=(prepared,path);Err(gif::failed())}
+ }).await.map_err(|_|failed())?
 }
 pub(crate) fn document_revision(doc:&VideoDocument)->String{storage::revision(doc)}
 fn uploaded_snapshot_matches(doc:&VideoDocument,revision:&str)->bool{document_revision(doc)==revision}
@@ -220,14 +246,14 @@ pub(crate) fn forget_uploaded(app:&tauri::AppHandle,id:&str,revision:Option<&str
  }
 }
 
-#[tauri::command]pub fn recording_edit(id:String,request_id:Option<String>,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<(),NativeError>{crate::library_window::require_library_window(&window)?;if request_id.as_deref().is_some_and(|id|!valid_id(id)){return Err(invalid())}let state=app.state::<RecordingStore>();let _documents=state.documents.lock().map_err(|_|failed())?;let _=storage::read(&app,&id)?;queue_open(&app,id,request_id)}
+#[tauri::command]pub fn recording_edit(id:String,request_id:Option<String>,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<(),NativeError>{crate::library_window::require_library_window(&window)?;if request_id.as_deref().is_some_and(|id|!valid_id(id)){return Err(invalid())}let state=app.state::<RecordingStore>();let _documents=state.documents.lock().unwrap_or_else(std::sync::PoisonError::into_inner);let _=storage::read(&app,&id)?;queue_open(&app,id,request_id)}
 #[tauri::command]pub async fn recording_copy(request:ExportRequest,window:tauri::WebviewWindow,app:tauri::AppHandle,jobs:tauri::State<'_,NativeJobs>)->Result<(),NativeError>{crate::imaging::validate_window_label(window.label())?;let guard=jobs.acquire()?;tauri::async_runtime::spawn_blocking(move||{let _guard=guard;let prepared=prepare_upload(&app,request)?;#[cfg(target_os="macos")]{let mut clipboard=arboard::Clipboard::new().map_err(|_|failed())?;clipboard.set().file_list(&[prepared.path]).map_err(|_|failed())}#[cfg(not(target_os="macos"))]{let _=prepared;Err(failed())}}).await.map_err(|_|failed())?}
 
 pub(crate) fn media_root(app:&tauri::AppHandle)->Result<std::path::PathBuf,NativeError>{storage::root(app)}
 pub(crate) fn inspect_audio(path:&std::path::Path)->Result<bool,NativeError>{#[cfg(target_os="macos")]{render::has_audio(path)}#[cfg(not(target_os="macos"))]{let _=path;Err(failed())}}
 pub(crate) fn inspect_video(path:&std::path::Path)->Result<(u32,u32,u64),NativeError>{#[cfg(target_os="macos")]{render::describe(path)}#[cfg(not(target_os="macos"))]{let _=path;Err(failed())}}
 pub(crate) fn import_remote(app:&tauri::AppHandle,clip:Clip,request_id:Option<String>)->Result<(),NativeError>{
- let state=app.state::<RecordingStore>();let _documents=state.documents.lock().map_err(|_|failed())?;let id=format!("video-{}",clip.id);if !valid_id(&id){return Err(invalid())}let folder=storage::folder(app,&id)?;
+ let state=app.state::<RecordingStore>();let _documents=state.documents.lock().unwrap_or_else(std::sync::PoisonError::into_inner);let id=format!("video-{}",clip.id);if !valid_id(&id){return Err(invalid())}let folder=storage::folder(app,&id)?;
  if !folder.exists(){std::fs::create_dir(&folder).map_err(|_|failed())?;let original=folder.join("original.mp4");let mut temp=tempfile::NamedTempFile::new_in(&folder).map_err(|_|failed())?;let mut source=std::fs::File::open(&clip.media_path).map_err(|_|failed())?;std::io::copy(&mut source,&mut temp).map_err(|_|failed())?;temp.persist_noclobber(&original).map_err(|_|failed())?;let mut clip=clip;clip.id=id.clone();clip.media_path=original.to_string_lossy().into_owned();clip.created_at=storage::now();let mut draft=VideoDraft::new(clip.duration_ms);draft.cursor_visible=false;draft.click_highlight=false;storage::save(app,&VideoDocument{clip,draft,pointer:vec![]})?;}
  let _=storage::read_light(app,&id)?;queue_open(app,id,request_id)
 }
@@ -246,12 +272,21 @@ pub fn request_exit(app:&tauri::AppHandle)->bool{let state=app.state::<Recording
 pub fn release_recording_editor(lease:String,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<(),NativeError>{
  crate::imaging::validate_window_label(window.label())?;
  if !valid_id(&lease){return Err(invalid())}
- app.state::<RecordingStore>().editors.lock().map_err(|_|failed())?.remove(&lease);
+ app.state::<RecordingStore>().editors.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&lease);
  recover_history(&app);
  Ok(())
 }
+/// A renderer that reloads (or restarts) can never release what it held: drop its preview pins and,
+/// for Edit, its video leases, so retention and video opening do not stay blocked until restart.
+pub fn on_page_load(webview:&tauri::Webview,payload:&tauri::webview::PageLoadPayload<'_>){
+ if payload.event()!=tauri::webview::PageLoadEvent::Started{return}
+ let label=webview.label().to_owned();let app=webview.app_handle().clone();let state=app.state::<RecordingStore>();
+ let released={let mut pins=state.preview_pins.lock().unwrap_or_else(std::sync::PoisonError::into_inner);let before=pins.len();pins.retain(|(owner,_),_|owner!=&label);before!=pins.len()};
+ let leases=label=="main"&&{let mut editors=state.editors.lock().unwrap_or_else(std::sync::PoisonError::into_inner);let any=!editors.is_empty();editors.clear();any};
+ if released||leases{recover_history(&app);}
+}
 #[tauri::command]pub fn release_recording_preview(id:String,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<(),NativeError>{
- crate::library_window::validate_reader(window.label())?;if !valid_id(&id){return Err(invalid())}let state=app.state::<RecordingStore>();{let mut pins=state.preview_pins.lock().map_err(|_|failed())?;if let Some(count)=pins.get_mut(&id){*count=count.saturating_sub(1);if *count==0{pins.remove(&id);}}}recover_history(&app);Ok(())
+ crate::library_window::validate_reader(window.label())?;if !valid_id(&id){return Err(invalid())}let state=app.state::<RecordingStore>();{let mut pins=state.preview_pins.lock().unwrap_or_else(std::sync::PoisonError::into_inner);let key=(window.label().to_owned(),id.clone());if let Some(count)=pins.get_mut(&key){*count=count.saturating_sub(1);if *count==0{pins.remove(&key);}}}recover_history(&app);Ok(())
 }
 
 #[cfg(test)]mod editor_lease_tests{

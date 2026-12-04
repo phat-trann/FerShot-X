@@ -133,6 +133,25 @@ fn next_timestamp_slot(previous: Option<TimestampSlot>, second: i64) -> Result<T
 fn timestamp_filename<T: chrono::TimeZone>(date: &chrono::DateTime<T>, sequence: u8) -> String {
     format!("{:02}{:02}{:02}{:02}{}.png",date.day(),date.hour(),date.minute(),date.second(),sequence.min(9))
 }
+const MAX_USED_TIMESTAMP_NAMES: usize = 50_000;
+const USED_TIMESTAMP_FILE: &str = "timestamp-used.txt";
+/// Timestamp names already handed out, newest last; bounded, private and independent of upload history.
+fn used_timestamp_names(dir: &Path) -> std::collections::HashSet<String> {
+    let path = dir.join(USED_TIMESTAMP_FILE);
+    match fs::symlink_metadata(&path) { Ok(meta) if meta.is_file() && meta.len() <= 4 * 1024 * 1024 => {}, _ => return Default::default() }
+    fs::read_to_string(&path).map(|text| text.lines().filter(|line| !line.is_empty() && line.len() <= 64).map(str::to_owned).collect()).unwrap_or_default()
+}
+fn remember_timestamp_name(dir: &Path, used: &std::collections::HashSet<String>, name: &str) -> Result<(), NativeError> {
+    let path = dir.join(USED_TIMESTAMP_FILE);
+    let mut lines: Vec<String> = fs::read_to_string(&path).map(|text| text.lines().filter(|line| !line.is_empty()).map(str::to_owned).collect()).unwrap_or_default();
+    if lines.len() != used.len() { lines.retain(|line| used.contains(line)); }
+    lines.push(name.to_owned());
+    if lines.len() > MAX_USED_TIMESTAMP_NAMES { lines.drain(0..lines.len() - MAX_USED_TIMESTAMP_NAMES); }
+    let temp = dir.join(format!("timestamp-used-{}.tmp", fresh_id()));
+    write_private(&temp, (lines.join("\n") + "\n").as_bytes())?;
+    if fs::rename(&temp, &path).is_err() { let _ = fs::remove_file(temp); return Err(fail("Cannot record timestamp filename.")); }
+    Ok(())
+}
 fn reserve_timestamp_name(dir: &Path, jobs: &[Job], second: i64) -> Result<String, NativeError> {reserve_timestamp_name_for(dir,jobs,second,"png")}
 fn reserve_timestamp_name_for(dir: &Path, jobs: &[Job], second: i64, extension:&str) -> Result<String, NativeError> {
     let path = dir.join("timestamp-names.json");
@@ -142,16 +161,20 @@ fn reserve_timestamp_name_for(dir: &Path, jobs: &[Job], second: i64, extension:&
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(_) => return Err(fail("Cannot inspect timestamp naming state.")),
     };
+    // R07: names carry no month/year, so a name used before (even if its history row was removed) could
+    // overwrite an older remote file. Remember used names independently of the history and skip them.
+    let used = used_timestamp_names(dir);
     // The tiny high-water mark survives restart/removal. Reserve before publishing a URL.
-    for _ in 0..=jobs.len() {
+    for _ in 0..=jobs.len().max(used.len()).min(MAX_USED_TIMESTAMP_NAMES)+1 {
         let slot = next_timestamp_slot(previous, second)?;
         let date = chrono::DateTime::from_timestamp(slot.second, 0).ok_or_else(|| fail("Timestamp naming time is out of range."))?.with_timezone(&chrono::Local);
         let name = timestamp_filename(&date, slot.sequence).replace(".png",&format!(".{extension}"));
         previous = Some(slot);
-        if jobs.iter().any(|job| job.item.remote_path.rsplit('/').next() == Some(name.as_str())) { continue; }
+        if used.contains(&name) || jobs.iter().any(|job| job.item.remote_path.rsplit('/').next() == Some(name.as_str())) { continue; }
         let temp = dir.join(format!("timestamp-{}.tmp", fresh_id()));
         write_private(&temp, &serde_json::to_vec(&slot).map_err(|_| fail("Cannot encode timestamp naming state."))?)?;
         if fs::rename(&temp, &path).is_err() { let _ = fs::remove_file(temp); return Err(fail("Cannot reserve timestamp filename.")); }
+        remember_timestamp_name(dir, &used, &name)?;
         return Ok(name);
     }
     Err(fail("Cannot allocate an unused timestamp filename. Retry shortly."))
@@ -165,7 +188,7 @@ fn settings_load(dir:&Path)->Result<Option<Settings>,NativeError> {
 fn password_for(app:&tauri::AppHandle,settings:&Settings)->Result<String,NativeError>{crate::ftp_credentials::get(app,&account(settings))}
 #[tauri::command]
 pub async fn ftp_read_settings(window:tauri::WebviewWindow,app:tauri::AppHandle,store:tauri::State<'_,FtpStore>)->Result<Option<Settings>,NativeError>{
-    crate::preferences_window::validate_label(window.label())?; let _lock=store.0.lock().map_err(|_|fail("FTP store unavailable."))?;settings_load(&root(&app)?)
+    crate::preferences_window::validate_label(window.label())?; let _lock=store.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);settings_load(&root(&app)?)
 }
 #[tauri::command]
 pub async fn ftp_save_settings(settings:Settings,password:Option<String>,window:tauri::WebviewWindow,app:tauri::AppHandle,store:tauri::State<'_,FtpStore>)->Result<Settings,NativeError>{
@@ -174,13 +197,13 @@ pub async fn ftp_save_settings(settings:Settings,password:Option<String>,window:
     // Private credential file IO stays off the UI thread; IPC returns only the profile.
     let credential_settings=settings.clone();let credential_app=app.clone();
     tauri::async_runtime::spawn_blocking(move || if let Some(secret)=password {crate::ftp_credentials::set(&credential_app,&account(&credential_settings),&secret)} else {password_for(&credential_app,&credential_settings).map(|_|())}).await.map_err(|_|fail("Credential storage worker stopped."))??;
-    let _lock=store.0.lock().map_err(|_|fail("FTP store unavailable."))?;let dir=root(&app)?;
+    let _lock=store.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);let dir=root(&app)?;
     let tmp=dir.join(format!("settings-{}.tmp",fresh_id()));write_private(&tmp,&serde_json::to_vec(&settings).map_err(|_|fail("Cannot encode FTP settings."))?)?;
     fs::rename(tmp,dir.join("settings.json")).map_err(|_|fail("Cannot save FTP settings."))?;Ok(settings)
 }
 #[tauri::command]
 pub async fn ftp_list(window:tauri::WebviewWindow,app:tauri::AppHandle,store:tauri::State<'_,FtpStore>)->Result<Vec<QueueItem>,NativeError>{
-    crate::library_window::validate_reader(window.label())?;let _lock=store.0.lock().map_err(|_|fail("FTP store unavailable."))?;Ok(load(&root(&app)?)?.into_iter().map(|j|j.item).collect())
+    crate::library_window::validate_reader(window.label())?;let _lock=store.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);Ok(load(&root(&app)?)?.into_iter().map(|j|j.item).collect())
 }
 #[tauri::command]
 pub async fn ftp_enqueue(request:EnqueueRequest,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<QueueItem,NativeError>{
@@ -195,7 +218,7 @@ pub async fn ftp_enqueue(request:EnqueueRequest,window:tauri::WebviewWindow,app:
 }
 /// Freeze one PNG into the retry cache and queue it with the current destination/naming settings.
 fn enqueue_png(app:&tauri::AppHandle,source_id:String,display_name:String,bytes:Vec<u8>,source_revision:Option<String>)->Result<QueueItem,NativeError>{
-        let store=app.state::<FtpStore>();let _lock=store.0.lock().map_err(|_|fail("FTP store unavailable."))?;let dir=root(app)?;
+        let store=app.state::<FtpStore>();let _lock=store.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);let dir=root(app)?;
         let settings=settings_load(&dir)?.ok_or_else(||fail("Configure FTP in Settings before uploading."))?;
         let mut jobs=load(&dir)?;
         if jobs.len()>=256 {return Err(fail("FTP queue is full. Remove old entries first."))}
@@ -221,7 +244,7 @@ fn transport_command(job:&Job,image:&Path,mode:PassiveMode)->Command{
     let url=format!("ftp://{}:{}/%2F{}",job.settings.host,job.settings.port,encode_path(job.item.remote_path.trim_start_matches('/')));
     // Disable curlrc and proxies, restrict protocols, keep the password off argv/disk/logs.
     let mut command=Command::new("/usr/bin/curl");
-    command.args(["--disable","--config","-","--silent","--fail","--globoff","--proto","=ftp","--noproxy","*","--connect-timeout","15","--max-time",if job.item.remote_path.ends_with(".mp4"){"1800"}else{"180"},"--ftp-create-dirs","--upload-file"]).arg(image).arg("--url").arg(url);
+    command.args(["--disable","--config","-","--progress-bar","--fail","--globoff","--proto","=ftp","--noproxy","*","--connect-timeout","15","--max-time",if job.item.remote_path.ends_with(".mp4"){"1800"}else{"180"},"--ftp-create-dirs","--upload-file"]).arg(image).arg("--url").arg(url);
     // Some IPv4 servers accept EPSV but expose an unreachable data port. Curl only
     // falls back on protocol rejection, not this timeout. Prefer the working PASV
     // strategy and pin its data host to the authenticated control peer (basic-ftp's default).
@@ -230,14 +253,43 @@ fn transport_command(job:&Job,image:&Path,mode:PassiveMode)->Command{
     if job.settings.secure {command.arg("--ssl-reqd");}
     command
 }
+/// Store locks only serialize file operations (state is always re-read from disk), so a panic while holding
+/// one is recovered with `into_inner` instead of disabling FTP until restart.
+/// Running transfers, so Quit can stop them (no upload keeps going after the app exits).
+static RUNNING:Mutex<Vec<(String,std::sync::Arc<Mutex<std::process::Child>>)>>=Mutex::new(Vec::new());
+static APP:std::sync::OnceLock<tauri::AppHandle>=std::sync::OnceLock::new();
+/// Stop every running curl transfer. Their jobs become retryable failures on the next launch (see `recover`).
+pub fn terminate_transfers(){
+    let running=RUNNING.lock().map(|running|running.iter().map(|(_,child)|child.clone()).collect::<Vec<_>>()).unwrap_or_default();
+    for child in running{if let Ok(mut child)=child.lock(){let _=child.kill();}}
+}
+/// Last percentage in curl's `-#` progress output (e.g. "\r####   42.5%"), if any.
+fn progress_percent(text:&str)->Option<u8>{
+    let end=text.rfind('%')?;let start=text[..end].rfind(|c:char|!(c.is_ascii_digit()||c=='.')).map_or(0,|i|i+1);
+    text[start..end].parse::<f64>().ok().filter(|v|v.is_finite()).map(|v|v.clamp(0.,100.).floor() as u8)
+}
+fn emit_progress(id:&str,percent:u8){if let Some(app)=APP.get(){let _=app.emit("fershot-ftp-progress",serde_json::json!({"id":id,"percent":percent}));}}
 fn run_transport(job:&Job,image:&Path,password:&str,mode:PassiveMode)->Result<Option<i32>,NativeError>{
     let mut command=transport_command(job,image,mode);
-    let mut child=command.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|_|fail("System FTP transport is unavailable."))?;
+    let mut child=command.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|_|fail("System FTP transport is unavailable."))?;
     let config=format!("user = {}\n",quoted(&format!("{}:{}",job.settings.username,password)));
     let sent=child.stdin.take().ok_or_else(||fail("FTP transport input unavailable."))?.write_all(config.as_bytes());
     if sent.is_err(){let _=child.kill();let _=child.wait();return Err(fail("Could not configure FTP transport."))}
-    let status=child.wait().map_err(|_|fail("FTP transport stopped."))?;
-    Ok(status.code())
+    // Progress is read from stderr on a helper thread; only the parsed percentage is used, never the text.
+    let progress=child.stderr.take().map(|mut stderr|{let id=job.item.id.clone();std::thread::spawn(move||{
+        use std::io::Read;let mut buffer=[0u8;512];let mut last:Option<u8>=None;let mut sent_at=std::time::Instant::now()-std::time::Duration::from_secs(1);
+        while let Ok(read)=stderr.read(&mut buffer){if read==0{break}
+            if let Some(percent)=progress_percent(&String::from_utf8_lossy(&buffer[..read]))&&last!=Some(percent)&&(percent==100||sent_at.elapsed()>=std::time::Duration::from_millis(200)){last=Some(percent);sent_at=std::time::Instant::now();emit_progress(&id,percent);}}
+    })});
+    let child=std::sync::Arc::new(Mutex::new(child));
+    if let Ok(mut running)=RUNNING.lock(){running.push((job.item.id.clone(),child.clone()));}
+    let status=loop{
+        match child.lock().unwrap_or_else(std::sync::PoisonError::into_inner).try_wait(){Ok(Some(status))=>break Ok(status),Ok(None)=>{},Err(_)=>break Err(fail("FTP transport stopped."))}
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    if let Ok(mut running)=RUNNING.lock(){running.retain(|(_,entry)|!std::sync::Arc::ptr_eq(entry,&child));}
+    if let Some(progress)=progress{let _=progress.join();}
+    Ok(status?.code())
 }
 fn transfer_with(job:&Job,image:&Path,password:&str,mut run:impl FnMut(&Job,&Path,&str,PassiveMode)->Result<Option<i32>,NativeError>)->Result<(),NativeError>{
     if password.is_empty() || password.len()>4096 || password.chars().any(char::is_control) { return Err(fail("Stored FTP password is invalid. Save it again.")); }
@@ -274,7 +326,7 @@ pub async fn ftp_start(id:String,window:tauri::WebviewWindow,app:tauri::AppHandl
 /// Mark a queued job as uploading (fails if busy, deleting or already running).
 fn reserve_start(app:&tauri::AppHandle,id:&str)->Result<Job,NativeError>{
     let store=app.state::<FtpStore>();
-    let job={let _lock=store.0.lock().map_err(|_|fail("FTP store unavailable."))?;let deleting=store.1.lock().map_err(|_|fail("FTP state unavailable."))?;let dir=root(app)?;let mut jobs=load(&dir)?;
+    let job={let _lock=store.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);let deleting=store.1.lock().unwrap_or_else(std::sync::PoisonError::into_inner);let dir=root(app)?;let mut jobs=load(&dir)?;
         if crate::updates::is_installing(app){return Err(NativeError::new("busy","Restart after the update before uploading."))}
         let job=reserve_upload(&mut jobs,&deleting,id,now())?;persist(&dir,&jobs)?;job};
     diagnostics::record(app,LogArea::Ftp,LogEvent::Started,LogCode::None);
@@ -293,7 +345,7 @@ fn run_transfer(app:&tauri::AppHandle,job:Job){
         let failure = result.as_ref().err().map(|e|e.code);
         diagnostics::record(&app,LogArea::Ftp,if result.is_ok(){LogEvent::Completed}else{LogEvent::Failed},match failure{None=>LogCode::None,Some("ftp_credentials")=>LogCode::FtpCredentials,Some("ftp_authentication")=>LogCode::FtpAuthentication,Some("ftp_connection")=>LogCode::FtpConnection,Some("ftp_timeout")=>LogCode::FtpTimeout,Some("ftp_tls")=>LogCode::FtpTls,_=>LogCode::FtpFailed});
         let saved=(|| -> Result<(),NativeError> {
-            let store=app.state::<FtpStore>(); let _lock=store.0.lock().map_err(|_|fail("FTP state is unavailable."))?;
+            let store=app.state::<FtpStore>(); let _lock=store.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let dir=root(&app)?;let mut jobs=load(&dir)?;
             let j=jobs.iter_mut().find(|j|j.item.id==job.item.id).ok_or_else(||fail("FTP queue item disappeared."))?;
             j.item.error_code=result.as_ref().err().map(|e|e.code.to_owned());
@@ -307,13 +359,17 @@ fn run_transfer(app:&tauri::AppHandle,job:Job){
 /// One command-line upload: queue the file like a Library upload, transfer it now and return its public URL.
 /// Visible in the FTP history like any other upload. CLI uploads run one at a time.
 pub(crate) fn upload_now(app:&tauri::AppHandle,path:PathBuf)->Result<String,NativeError>{
-    static ONE_AT_A_TIME:Mutex<()>=Mutex::new(());
-    let _turn=ONE_AT_A_TIME.lock().map_err(|_|fail("Command-line uploads are unavailable."))?;
     let (name,bytes,_)=crate::document_open::read_image_path(path)?;
     let png=fershot_image_core::Raster::decode(&bytes).map_err(|_|fail("Choose PNG or JPEG images."))?.encode(ExportFormat::Png).map_err(|_|fail("Cannot freeze upload image."))?;
-    let item=enqueue_png(app,format!("cli-{}",fresh_id()),name,png,None)?;
+    upload_png_now(app,"cli",name,png)
+}
+/// Queue a PNG (source id `<origin>-…`), transfer it now and return its URL. Direct uploads run one at a time.
+pub(crate) fn upload_png_now(app:&tauri::AppHandle,origin:&str,name:String,png:Vec<u8>)->Result<String,NativeError>{
+    static ONE_AT_A_TIME:Mutex<()>=Mutex::new(());
+    let _turn=ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let item=enqueue_png(app,format!("{origin}-{}",fresh_id()),name,png,None)?;
     let job=reserve_start(app,&item.id)?;run_transfer(app,job);
-    let store=app.state::<FtpStore>();let _lock=store.0.lock().map_err(|_|fail("FTP store unavailable."))?;
+    let store=app.state::<FtpStore>();let _lock=store.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let jobs=load(&root(app)?)?;let job=jobs.iter().find(|job|job.item.id==item.id).ok_or_else(||fail("FTP queue item disappeared."))?;
     if job.item.status=="success"{Ok(job.item.url.clone())}else{Err(fail(job.item.error.as_deref().unwrap_or("Upload failed.")))}
 }
@@ -351,18 +407,26 @@ pub async fn ftp_upload_files(window:tauri::WebviewWindow,app:tauri::AppHandle)-
 }
 #[tauri::command]
 pub async fn ftp_remove(id:String,window:tauri::WebviewWindow,app:tauri::AppHandle,store:tauri::State<'_,FtpStore>)->Result<(),NativeError>{
-    crate::library_window::validate_reader(window.label())?;valid_id(&id)?;let _lock=store.0.lock().map_err(|_|fail("FTP store unavailable."))?;if store.1.lock().map_err(|_|fail("FTP state unavailable."))?.contains(&id){return Err(fail("Wait for remote deletion before removing history."))}let dir=root(&app)?;let mut jobs=load(&dir)?;
+    crate::library_window::validate_reader(window.label())?;valid_id(&id)?;let _lock=store.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);if store.1.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains(&id){return Err(fail("Wait for remote deletion before removing history."))}let dir=root(&app)?;let mut jobs=load(&dir)?;
     if jobs.iter().any(|j|j.item.id==id && j.item.status=="uploading"){return Err(fail("Wait for the active transfer before removing its history."))}
     jobs.retain(|j|j.item.id!=id);persist(&dir,&jobs)?;let _=fs::remove_file(dir.join(format!("{id}.png")));let _=fs::remove_file(dir.join(format!("{id}.mp4")));let _=fs::remove_file(dir.join(format!("{id}.thumb.png")));let _=app.emit("fershot-ftp-updated",());Ok(())
 }
 pub fn recover(app:&tauri::AppHandle)->Result<(),NativeError>{
-    let store=app.state::<FtpStore>();let _lock=store.0.lock().map_err(|_|fail("FTP store unavailable."))?;let dir=root(app)?;let mut jobs=load(&dir)?;let mut changed=false;
+    let _=APP.set(app.clone());
+    let store=app.state::<FtpStore>();let _lock=store.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);let dir=root(app)?;let mut jobs=load(&dir)?;let mut changed=false;
     for j in &mut jobs{if j.item.status=="success"{let _=finalize_success(&dir,&j.item.id);if j.item.remote_path.ends_with(".mp4"){crate::recording::forget_uploaded(app,&j.item.source_id,j.item.source_revision.as_deref());}}if j.item.status=="uploading"{j.item.status="failed".into();j.item.error=Some("Transfer interrupted by app exit. Retry uses the original URL.".into());j.item.error_code=Some("ftp_interrupted".into());j.item.updated_at=now();changed=true;}}
     if changed{persist(&dir,&jobs)?;diagnostics::record(app,LogArea::Ftp,LogEvent::Recovered,LogCode::None);}Ok(())
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]fn curl_progress_output_yields_the_latest_whole_percentage() {
+        assert_eq!(progress_percent("\r##########                    12.5%"),Some(12));
+        assert_eq!(progress_percent("\r###   9.0%\r#####   42.7%"),Some(42));
+        assert_eq!(progress_percent("\r######################### 100.0%\n"),Some(100));
+        assert_eq!(progress_percent("curl: (7) Failed to connect"),None);
+        assert_eq!(progress_percent("%"),None);
+    }
     #[test]fn monthly_folders_freeze_the_allocated_destination() {
         use chrono::TimeZone;
         let mut profile=sample();profile.remote_dir="/s".into();profile.monthly_folders=true;
@@ -457,6 +521,13 @@ mod tests {
         let mut forged=serde_json::to_value(&loaded).unwrap();forged[0]["remoteName"]="../escape.png".into();
         fs::write(dir.path().join("queue.json"),serde_json::to_vec(&forged).unwrap()).unwrap();assert!(load(dir.path()).is_err());
     }
+    #[test]fn the_same_day_and_time_next_month_never_reuses_a_name_after_history_removal(){
+        // 2026-11-05 and 2026-12-05 share DDHHmmss; with month folders off the second would overwrite the first.
+        let dir=tempfile::tempdir().unwrap();let first_second=1793872800;let first=reserve_timestamp_name(dir.path(),&[],first_second).unwrap();
+        let later=reserve_timestamp_name(dir.path(),&[],first_second+30*86400).unwrap();
+        assert_eq!(&first[..8],&later[..8],"precondition: identical day/time digits");assert_ne!(first,later);
+        assert!(used_timestamp_names(dir.path()).contains(&first)&&used_timestamp_names(dir.path()).contains(&later));
+    }
     #[test]fn damaged_timestamp_state_is_preserved_instead_of_reusing_a_name(){
         let dir=tempfile::tempdir().unwrap();fs::write(dir.path().join("timestamp-names.json"),b"broken").unwrap();
         assert!(reserve_timestamp_name(dir.path(),&[],1_793_162_096).is_err());
@@ -527,7 +598,7 @@ mod tests {
     }
 }
 
-pub fn library_image(app:&tauri::AppHandle,id:&str)->Result<(String,crate::imaging::ImagePayload),NativeError>{valid_id(id)?;let job={let store=app.state::<FtpStore>();let _lock=store.0.lock().map_err(|_|fail("FTP store unavailable."))?;load(&root(app)?)?.into_iter().find(|j|j.item.id==id).ok_or_else(||fail("Upload history is unavailable."))?};Ok((job.item.name.clone(),https_preview(app,&job)?))}
+pub fn library_image(app:&tauri::AppHandle,id:&str)->Result<(String,crate::imaging::ImagePayload),NativeError>{valid_id(id)?;let job={let store=app.state::<FtpStore>();let _lock=store.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);load(&root(app)?)?.into_iter().find(|j|j.item.id==id).ok_or_else(||fail("Upload history is unavailable."))?};Ok((job.item.name.clone(),https_preview(app,&job)?))}
 #[cfg(test)]fn library_image_at(dir:&Path,id:&str)->Result<(String,crate::imaging::ImagePayload),NativeError>{
  valid_id(id)?;let job=load(dir)?.into_iter().find(|j|j.item.id==id).ok_or_else(||fail("Upload history is unavailable."))?;let path=dir.join(format!("{id}.png"));let meta=fs::symlink_metadata(&path).map_err(|_|fail("Upload preview is unavailable."))?;if !meta.is_file()||meta.file_type().is_symlink()||meta.len()>32*1024*1024{return Err(fail("Upload preview is invalid."))}let bytes=fs::read(path).map_err(|_|fail("Upload preview is unavailable."))?;let raster=fershot_image_core::Raster::decode(&bytes).map_err(|_|fail("Upload preview is invalid."))?;Ok((job.item.name,crate::imaging::payload(raster)?))
 }
@@ -548,7 +619,7 @@ fn ensure_thumbnail(dir:&Path,id:&str)->Result<(),NativeError>{
  let path=dir.join(format!("{id}.png"));let meta=fs::symlink_metadata(&path).map_err(|_|fail("Retry pixels unavailable."))?;if !meta.is_file()||meta.file_type().is_symlink()||meta.len()>32*1024*1024{return Err(fail("Retry pixels invalid."))}let bytes=fs::read(path).map_err(|_|fail("Retry pixels unavailable."))?;let image=fershot_image_core::Raster::decode(&bytes).map_err(|_|fail("Retry image invalid."))?.resize(128,96).map_err(|_|fail("Thumbnail could not be resized."))?;write_private(&thumb,&image.encode(ExportFormat::Png).map_err(|_|fail("Thumbnail could not be encoded."))?)
 }
 fn finalize_success(dir:&Path,id:&str)->Result<(),NativeError>{ensure_thumbnail(dir,id)?;let _=fs::remove_file(dir.join(format!("{id}.png")));let _=fs::remove_file(dir.join(format!("{id}.mp4")));Ok(())}
-pub fn thumbnail(app:&tauri::AppHandle,id:&str)->Result<crate::imaging::ImagePayload,NativeError>{valid_id(id)?;let store=app.state::<FtpStore>();let _lock=store.0.lock().map_err(|_|fail("FTP state unavailable."))?;let dir=root(app)?;if !load(&dir)?.iter().any(|j|j.item.id==id){return Err(fail("Upload history is unavailable."))}if !dir.join(format!("{id}.thumb.png")).exists(){ensure_thumbnail(&dir,id)?;}thumbnail_payload(&dir,id)}
+pub fn thumbnail(app:&tauri::AppHandle,id:&str)->Result<crate::imaging::ImagePayload,NativeError>{valid_id(id)?;let store=app.state::<FtpStore>();let _lock=store.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);let dir=root(app)?;if !load(&dir)?.iter().any(|j|j.item.id==id){return Err(fail("Upload history is unavailable."))}if !dir.join(format!("{id}.thumb.png")).exists(){ensure_thumbnail(&dir,id)?;}thumbnail_payload(&dir,id)}
 type PreviewCache=Vec<(String,std::time::Instant,crate::imaging::ImagePayload)>;
 
 #[cfg(test)]mod preview_payload_tests{
@@ -585,9 +656,9 @@ fn delete_command(job:&Job)->Command{let mut command=Command::new("/usr/bin/curl
 #[tauri::command]pub async fn ftp_delete_remote(id:String,confirmed:bool,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<(),NativeError>{
  crate::library_window::require_library_window(&window)?;valid_id(&id)?;if !confirmed{return Err(fail("Confirm permanent deletion from FTP first."))}
  tauri::async_runtime::spawn_blocking(move||{
-  let job={let store=app.state::<FtpStore>();let _lock=store.0.lock().map_err(|_|fail("FTP state unavailable."))?;if crate::updates::is_installing(&app){return Err(NativeError::new("busy","Restart after the update before deleting images."))}let jobs=load(&root(&app)?)?;let job=jobs.into_iter().find(|j|j.item.id==id).ok_or_else(||fail("Upload history not found."))?;let mut deleting=store.1.lock().map_err(|_|fail("FTP state unavailable."))?;reserve_delete(&job,&mut deleting)?;job};
+  let job={let store=app.state::<FtpStore>();let _lock=store.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);if crate::updates::is_installing(&app){return Err(NativeError::new("busy","Restart after the update before deleting images."))}let jobs=load(&root(&app)?)?;let job=jobs.into_iter().find(|j|j.item.id==id).ok_or_else(||fail("Upload history not found."))?;let mut deleting=store.1.lock().unwrap_or_else(std::sync::PoisonError::into_inner);reserve_delete(&job,&mut deleting)?;job};
   let result=(||{let password=password_for(&app,&job.settings)?;if password.is_empty()||password.chars().any(char::is_control){return Err(fail("FTP credentials are invalid."))}let mut child=delete_command(&job).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|_|fail("FTP delete transport unavailable."))?;let sent=child.stdin.take().ok_or_else(||fail("FTP delete input unavailable."))?.write_all(format!("user = {}\n",quoted(&format!("{}:{}",job.settings.username,password))).as_bytes());if sent.is_err(){let _=child.kill();let _=child.wait();return Err(fail("FTP delete setup failed."))}if !child.wait().map_err(|_|fail("FTP delete stopped."))?.success(){return Err(fail("FTP deletion could not be confirmed. Check the server before retrying."))}
-   let store=app.state::<FtpStore>();let _lock=store.0.lock().map_err(|_|fail("FTP state unavailable."))?;let dir=root(&app)?;let mut jobs=load(&dir)?;jobs.retain(|j|j.item.id!=id);persist(&dir,&jobs).map_err(|_|fail("Remote image deleted, but local history could not be updated. Remove its history after refreshing."))?;let _=fs::remove_file(dir.join(format!("{id}.png")));let _=fs::remove_file(dir.join(format!("{id}.mp4")));let _=fs::remove_file(dir.join(format!("{id}.thumb.png")));if let Some(cache)=PREVIEWS.get(){if let Ok(mut rows)=cache.lock(){rows.retain(|(key,_,_)|key!=&id)}}Ok(())})();
+   let store=app.state::<FtpStore>();let _lock=store.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);let dir=root(&app)?;let mut jobs=load(&dir)?;jobs.retain(|j|j.item.id!=id);persist(&dir,&jobs).map_err(|_|fail("Remote image deleted, but local history could not be updated. Remove its history after refreshing."))?;let _=fs::remove_file(dir.join(format!("{id}.png")));let _=fs::remove_file(dir.join(format!("{id}.mp4")));let _=fs::remove_file(dir.join(format!("{id}.thumb.png")));if let Some(cache)=PREVIEWS.get(){if let Ok(mut rows)=cache.lock(){rows.retain(|(key,_,_)|key!=&id)}}Ok(())})();
   if let Ok(mut state)=app.state::<FtpStore>().1.lock(){state.remove(&id);}if result.is_err(){diagnostics::record(&app,LogArea::Ftp,LogEvent::Failed,LogCode::FtpFailed);}let _=app.emit("fershot-ftp-updated",());result
  }).await.map_err(|_|fail("FTP deletion stopped unexpectedly."))?
 }
@@ -605,15 +676,15 @@ fn preview_settings(app:&tauri::AppHandle)->Result<PreviewAuth,NativeError>{
 #[tauri::command]pub async fn ftp_read_preview_auth(window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<PreviewAuth,NativeError>{crate::preferences_window::validate_label(window.label())?;tauri::async_runtime::spawn_blocking(move||preview_settings(&app)).await.map_err(|_|fail("HTTP settings worker stopped."))?}
 #[tauri::command]pub async fn ftp_save_preview_auth(settings:PreviewAuth,password:Option<String>,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<PreviewAuth,NativeError>{crate::preferences_window::validate_label(window.label())?;validate_preview(&settings)?;tauri::async_runtime::spawn_blocking(move||{if let Some(secret)=password{if secret.is_empty()||secret.len()>4096||secret.chars().any(char::is_control){return Err(fail("Enter a valid HTTP password."))}crate::ftp_credentials::set(&app,&preview_account(&settings),&secret)?;}if settings.enabled{crate::ftp_credentials::get(&app,&preview_account(&settings)).map_err(|_|fail("Save an HTTP password for this HTTPS origin and username."))?;}persist_preview(&app,&settings)?;if let Some(cache)=PREVIEWS.get(){if let Ok(mut entries)=cache.lock(){entries.clear();}}Ok(settings)}).await.map_err(|_|fail("HTTP settings worker stopped."))?}
 
-#[tauri::command]pub async fn ftp_open_in_browser(id:String,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<(),NativeError>{crate::library_window::require_library_window(&window)?;valid_id(&id)?;tauri::async_runtime::spawn_blocking(move||{let url={let state=app.state::<FtpStore>();let _guard=state.0.lock().map_err(|_|fail("FTP history unavailable."))?;load(&root(&app)?)?.into_iter().find(|job|job.item.id==id).ok_or_else(||fail("FTP history item not found."))?.item.url};let parsed=tauri::Url::parse(&url).map_err(|_|fail("Invalid image URL."))?;if parsed.scheme()!="https"||!parsed.username().is_empty()||parsed.password().is_some(){return Err(fail("Only credential-free HTTPS image links can open in the browser."))}let result=Command::new("/usr/bin/open").arg("--").arg(url).status().map_err(|_|fail("The browser could not be opened."))?;if result.success(){Ok(())}else{Err(fail("The browser could not be opened."))}}).await.map_err(|_|fail("Opening browser stopped."))?}
+#[tauri::command]pub async fn ftp_open_in_browser(id:String,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<(),NativeError>{crate::library_window::require_library_window(&window)?;valid_id(&id)?;tauri::async_runtime::spawn_blocking(move||{let url={let state=app.state::<FtpStore>();let _guard=state.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);load(&root(&app)?)?.into_iter().find(|job|job.item.id==id).ok_or_else(||fail("FTP history item not found."))?.item.url};let parsed=tauri::Url::parse(&url).map_err(|_|fail("Invalid image URL."))?;if parsed.scheme()!="https"||!parsed.username().is_empty()||parsed.password().is_some(){return Err(fail("Only credential-free HTTPS image links can open in the browser."))}let result=Command::new("/usr/bin/open").arg("--").arg(url).status().map_err(|_|fail("The browser could not be opened."))?;if result.success(){Ok(())}else{Err(fail("The browser could not be opened."))}}).await.map_err(|_|fail("Opening browser stopped."))?}
 
 /// Hold the FTP lock while checking so installing cannot race a new transfer.
-pub fn ensure_update_idle(app:&tauri::AppHandle)->Result<(),NativeError>{let store=app.state::<FtpStore>();let _lock=store.0.lock().map_err(|_|fail("FTP state unavailable."))?;if !store.1.lock().map_err(|_|fail("FTP state unavailable."))?.is_empty()||load(&root(app)?)?.iter().any(|j|j.item.status=="uploading"){return Err(NativeError::new("busy","Wait for FTP transfers or deletion to finish before updating."))}Ok(())}
+pub fn ensure_update_idle(app:&tauri::AppHandle)->Result<(),NativeError>{let store=app.state::<FtpStore>();let _lock=store.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);if !store.1.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty()||load(&root(app)?)?.iter().any(|j|j.item.status=="uploading"){return Err(NativeError::new("busy","Wait for FTP transfers or deletion to finish before updating."))}Ok(())}
 
 #[tauri::command]pub async fn ftp_enqueue_video(request:crate::recording::ExportRequest,window:tauri::WebviewWindow,app:tauri::AppHandle,jobs:tauri::State<'_,crate::imaging::NativeJobs>)->Result<QueueItem,NativeError>{
  require_main(&window)?;let guard=jobs.acquire()?;
  tauri::async_runtime::spawn_blocking(move||{let _guard=guard;let prepared=crate::recording::prepare_upload(&app,request)?;let size=fs::metadata(&prepared.path).map_err(|_|fail("Video export is unavailable."))?.len();
-  let store=app.state::<FtpStore>();let _lock=store.0.lock().map_err(|_|fail("FTP store unavailable."))?;let dir=root(&app)?;let settings=settings_load(&dir)?.ok_or_else(||fail("Configure FTP in Settings before uploading."))?;let mut queue=load(&dir)?;if queue.len()>=256{return Err(fail("FTP queue is full."))}
+  let store=app.state::<FtpStore>();let _lock=store.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);let dir=root(&app)?;let settings=settings_load(&dir)?.ok_or_else(||fail("Configure FTP in Settings before uploading."))?;let mut queue=load(&dir)?;if queue.len()>=256{return Err(fail("FTP queue is full."))}
   let used:u64=fs::read_dir(&dir).map_err(|_|fail("Cannot inspect FTP retry cache."))?.filter_map(Result::ok).filter_map(|e|e.metadata().ok()).map(|m|m.len()).sum();if used.saturating_add(size)>2*1024*1024*1024{return Err(fail("Video retry cache reached 2 GiB. Remove old pending entries first."))}
   let id=fresh_id();let time=now();let name=match settings.naming_mode{NamingMode::Random=>format!("recording-{id}.mp4"),NamingMode::Timestamp=>reserve_timestamp_name_for(&dir,&queue,(time/1000)as i64,"mp4")?};let date=chrono::DateTime::from_timestamp_millis(time as i64).ok_or_else(||fail("System time unavailable."))?.with_timezone(&chrono::Local);let settings=freeze_destination(settings,&date);let(remote_path,url)=target(&settings,&name);
   let source_revision=Some(crate::recording::document_revision(&prepared.doc));
@@ -631,9 +702,9 @@ fn preview_cancelled(revision:Option<u64>)->bool{revision.is_some_and(|revision|
 fn video_preview(app:&tauri::AppHandle,id:&str,revision:Option<u64>,force:bool)->Result<crate::recording::model::Clip,NativeError>{
  valid_id(id)?;
  static LOCKS:std::sync::OnceLock<Mutex<std::collections::HashMap<String,std::sync::Weak<Mutex<()>>>>>=std::sync::OnceLock::new();
- let lock={let mut locks=LOCKS.get_or_init(||Mutex::new(std::collections::HashMap::new())).lock().map_err(|_|fail("Preview state unavailable."))?;locks.retain(|_,lock|lock.strong_count()>0);if let Some(lock)=locks.get(id).and_then(std::sync::Weak::upgrade){lock}else{let lock=std::sync::Arc::new(Mutex::new(()));locks.insert(id.into(),std::sync::Arc::downgrade(&lock));lock}};
- let _read=lock.lock().map_err(|_|fail("Preview state unavailable."))?;if preview_cancelled(revision){return Err(NativeError::new("cancelled","Preview selection changed."))}
- let job={let store=app.state::<FtpStore>();let _lock=store.0.lock().map_err(|_|fail("FTP store unavailable."))?;load(&root(app)?)?.into_iter().find(|job|job.item.id==id&&job.item.remote_path.ends_with(".mp4")).ok_or_else(||fail("Video upload is unavailable."))?};
+ let lock={let mut locks=LOCKS.get_or_init(||Mutex::new(std::collections::HashMap::new())).lock().unwrap_or_else(std::sync::PoisonError::into_inner);locks.retain(|_,lock|lock.strong_count()>0);if let Some(lock)=locks.get(id).and_then(std::sync::Weak::upgrade){lock}else{let lock=std::sync::Arc::new(Mutex::new(()));locks.insert(id.into(),std::sync::Arc::downgrade(&lock));lock}};
+ let _read=lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);if preview_cancelled(revision){return Err(NativeError::new("cancelled","Preview selection changed."))}
+ let job={let store=app.state::<FtpStore>();let _lock=store.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);load(&root(app)?)?.into_iter().find(|job|job.item.id==id&&job.item.remote_path.ends_with(".mp4")).ok_or_else(||fail("Video upload is unavailable."))?};
  let cache=crate::recording::media_root(app)?.join("ftp-previews");private_dir(&cache)?;let path=cache.join(format!("{id}-{}.mp4",job.item.updated_at));
  let fresh=!force&&fs::symlink_metadata(&path).is_ok_and(|m|m.is_file()&&!m.file_type().is_symlink()&&m.len()<=crate::recording::model::MAX_VIDEO_BYTES&&m.modified().is_ok_and(|time|time.elapsed().is_ok_and(|age|age.as_secs()<300)));
  if !fresh{

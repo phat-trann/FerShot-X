@@ -40,3 +40,11 @@ test("FTP rows mark command-line uploads with a colored terminal icon and leave 
  await expect(cli).toHaveAttribute("aria-current","true");await expect(cli.locator(".library-cli-mark")).toHaveCSS("background-color","rgba(0, 0, 0, 0)");await expect(cli.locator(".library-cli-mark svg")).toHaveCSS("color","rgb(37, 126, 254)");
  await page.screenshot({path:"artifacts/review-2.0/cli-badge.png",clip:{x:0,y:30,width:240,height:200}});await normal.click();await expect(cli.locator(".library-cli-mark svg")).toHaveCSS("color","rgb(37, 126, 254)");await page.screenshot({path:"artifacts/review-2.0/cli-badge-unselected.png",clip:{x:0,y:30,width:240,height:200}});
 });
+test("a running upload shows its live percentage in the row and the preview footer",async({page})=>{
+ await mock(page);await page.addInitScript(()=>{const w=window as any,now=Date.now();w.__FTP__=[{id:"903-1",sourceId:"local-1",name:"Big.png",remotePath:"/s/big.png",url:"https://example.invalid/s/big.png",status:"uploading",createdAt:now,updatedAt:now}];});
+ await page.goto("/");const row=page.getByRole("option").filter({hasText:"Big.png"});await expect(row.locator(".status-badge")).toHaveText("uploading");
+ await expect.poll(async()=>page.evaluate(()=>(window as any).__CALLS__.some((call:any)=>call.command==="plugin:event|listen"&&call.args.event==="fershot-ftp-progress"))).toBe(true);
+ await page.evaluate(()=>(window as any).__EMIT__("fershot-ftp-progress",{id:"903-1",percent:42}));
+ await expect(row.locator(".status-badge")).toHaveText("uploading 42%");await expect(page.locator(".library-metadata .status-badge")).toHaveText("uploading 42%");
+ await page.evaluate(()=>(window as any).__EMIT__("fershot-ftp-progress",{id:"903-1",percent:250}));await expect(row.locator(".status-badge")).toHaveText("uploading 42%");
+});

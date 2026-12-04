@@ -35,3 +35,6 @@ artifacts/
 *.p12
 *.p8
 src-tauri/tauri.updater.generated.json
+
+# Agent worktrees created by Claude Code
+.claude/worktrees/

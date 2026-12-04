@@ -103,7 +103,7 @@ pub fn run() {
             library_window::present_editor,
             live_text::live_text_supported,live_text::live_text_open,live_text::live_text_layout,live_text::live_text_close,
             recording::cursor::read_recording_cursor,
-            recording::release_recording_preview,recording::release_recording_editor,recording::read_recording_settings,recording::save_recording_settings,recording::read_recording_status,recording::start_recording,recording::stop_recording,recording::recording_list,recording::recording_document,recording::recording_save_draft,recording::recording_remove,recording::recording_save,recording::recording_copy,recording::recording_edit,recording::recording_take,recording::recording_open_failed,recording::recording_copy_library,ftp::ftp_enqueue_video,ftp::ftp_video_preview,ftp::ftp_edit_video,
+            recording::release_recording_preview,recording::release_recording_editor,recording::read_recording_settings,recording::save_recording_settings,recording::read_recording_status,recording::start_recording,recording::stop_recording,recording::recording_list,recording::recording_document,recording::recording_save_draft,recording::recording_remove,recording::recording_save,recording::recording_save_gif,recording::recording_copy,recording::recording_edit,recording::recording_take,recording::recording_open_failed,recording::recording_copy_library,ftp::ftp_enqueue_video,ftp::ftp_video_preview,ftp::ftp_edit_video,
             library_window::library_image,
             library_window::copy_library_images,
             library_window::library_thumbnail,
@@ -138,6 +138,7 @@ pub fn run() {
             preferences_window::open_preferences_window,
             preferences_window::content_ready,
             window_mask::window_painted,
+            lifecycle::quit_ready,
             cli_bridge::read_cli_access,
             cli_bridge::set_cli_access,
             cli_bridge::install_cli_command,
@@ -164,8 +165,10 @@ pub fn run() {
             document_open::acknowledge_document
         ])
 ;
-    #[cfg(feature = "native-acceptance")]
-    let builder = builder.on_page_load(acceptance::on_page_load);
+    let builder = builder.on_page_load(|webview, payload| {
+        recording::on_page_load(webview, payload);
+        #[cfg(feature = "native-acceptance")] acceptance::on_page_load(webview, payload);
+    });
     let context = tauri::generate_context!();
     #[cfg(feature = "native-acceptance")]
     let context = acceptance::isolate(context);

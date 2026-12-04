@@ -6,7 +6,7 @@ import {StatusMessage} from "../../components/ui/status";
 import {installCliCommand,readCliAccess,setCliAccess,type CliStatus} from "../../platform/cli";
 import "./CliSettings.css";
 
-const AI_INSTRUCTION="To share an image (for example a test screenshot), run `fershot upload <file>`. It uploads PNG/JPEG files to FTP and prints one public URL per file; exit code 0 means every file uploaded.";
+const AI_INSTRUCTION="To share an image (for example a test screenshot), run `fershot upload <file>`. It uploads PNG/JPEG files to FTP and prints one public URL per file; exit code 0 means every file uploaded. Add --copy to also copy the URLs.";
 
 /** Settings → CLI: one switch, one install action and a short guide for scripts and AI agents. */
 export function CliSettings(){
@@ -25,15 +25,19 @@ export function CliSettings(){
    <StatusMessage tone="error" className="preference-help">{error}</StatusMessage>
   </fieldset>
   <section aria-label="How to use" className="cli-guide"><h3 className="preference-section-title">How to use</h3>
-   <p>FerShot X must be running. Uploads use your Uploading settings and appear in Library → FTP.</p>
+   <p>FerShot X opens in the background if needed. Uploads use your Uploading settings and appear in Library → FTP.</p>
    <pre><code>{`${command} upload screenshot.png`}</code></pre>
    <p>Prints the public URL. Several files print one URL per line; add <code>--json</code> for results with errors.</p>
    <pre><code>{`${command} upload --json a.png b.jpg`}</code></pre>
-   <p>PNG or JPEG, up to 50 files of 20 MiB each. Exit code 0 means every file uploaded.</p>
+   <p>PNG or JPEG, up to 50 files of 20 MiB each. Exit code 0 means every file uploaded. Add <code>--copy</code> to copy the URLs.</p>
+   <pre><code>{`${command} capture --area --upload --copy`}</code></pre>
+   <p>Lets you select an area (or <code>--window</code>, <code>--screen</code>) and prints the PNG path, or its URL with <code>--upload</code>. <code>--output shot.png</code> saves a copy.</p>
   </section>
   <section aria-label="Use with AI" className="cli-guide"><h3 className="preference-section-title">Use with AI</h3>
    <p>Add this to your AI agent's instructions (for example CLAUDE.md):</p>
    <pre><code>{AI_INSTRUCTION}</code></pre>
+   <p>Or connect it as an MCP server (tools <code>upload_images</code> and <code>capture_screenshot</code>). For Claude Code:</p>
+   <pre><code>{`claude mcp add fershot -- ${status?.installed?status.commandPath:command} mcp`}</code></pre>
   </section>
  </div>;
 }

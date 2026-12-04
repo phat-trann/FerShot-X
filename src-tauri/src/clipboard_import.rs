@@ -2,6 +2,7 @@ use crate::imaging::{ImagePayload, NativeError, NativeJobs, validate_window_labe
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use fershot_clipboard_import_core::{ClipboardImageReader, ClipboardImportError};
 use fershot_image_core::MAX_INPUT_BYTES;
+use tauri::Manager;
 
 fn import_with(reader: &mut impl ClipboardImageReader) -> Result<ImagePayload, NativeError> {
     let imported = fershot_clipboard_import_core::import_clipboard_image(reader).map_err(|error| {
@@ -14,6 +15,21 @@ fn import_with(reader: &mut impl ClipboardImageReader) -> Result<ImagePayload, N
     }
     Ok(ImagePayload { png_base64: STANDARD.encode(&imported.png_bytes), width: imported.width,
         height: imported.height, byte_size: imported.png_bytes.len(), display_scale: None })
+}
+
+/// Menu bar "Upload Clipboard Image": upload the clipboard image to FTP, then copy its URL and notify.
+pub fn upload_clipboard(app: &tauri::AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = import_with(&mut fershot_clipboard_import_core::ArboardClipboardReader)
+            .and_then(|payload| STANDARD.decode(payload.png_base64).map_err(|_| NativeError::new("clipboard_invalid", "The clipboard image is invalid.")))
+            .and_then(|png| crate::ftp::upload_png_now(&app, "clipboard", "Clipboard.png".into(), png))
+            .and_then(|url| { let mut clipboard = arboard::Clipboard::new().map_err(|_| NativeError::new("clipboard_unavailable", "Clipboard unavailable."))?; clipboard.set_text(url).map_err(|_| NativeError::new("clipboard_failed", "The link could not be copied.")) });
+        let completion = if result.is_ok() { fershot_application_services::CaptureCompletion::Uploaded } else { fershot_application_services::CaptureCompletion::UploadFailed };
+        if result.is_err() { crate::diagnostics::record(&app, crate::diagnostics::Area::Ftp, crate::diagnostics::Event::Failed, crate::diagnostics::Code::FtpFailed); }
+        let notify = app.path().app_config_dir().ok().and_then(|dir| crate::application_preferences::load_optional(&dir).ok().flatten()).is_none_or(|preferences| preferences.show_system_notifications);
+        if notify { let _ = fershot_application_services::notify_capture_completed(&app, completion); }
+    });
 }
 
 #[tauri::command]

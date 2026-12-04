@@ -307,8 +307,25 @@ pub fn set_workspace_on_top(window: tauri::WebviewWindow, enabled: bool) -> Resu
 }
 
 /// A generic reopen must not override an explicit Settings/notification destination.
+static QUIT_FLUSHED:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(false);
+static QUIT_FLUSHING:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(false);
+const QUIT_FLUSH_LIMIT:std::time::Duration=std::time::Duration::from_secs(2);
+fn finish_quit(app:&tauri::AppHandle){if !QUIT_FLUSHED.swap(true,std::sync::atomic::Ordering::AcqRel){app.exit(0);}}
+fn begin_quit_flush(app:&tauri::AppHandle){
+ if QUIT_FLUSHING.swap(true,std::sync::atomic::Ordering::AcqRel){return;}
+ if app.emit_to("main","fershot-before-quit",()).is_err(){finish_quit(app);return;}
+ let app=app.clone();std::thread::spawn(move||{std::thread::sleep(QUIT_FLUSH_LIMIT);finish_quit(&app);});
+}
+/// The main renderer has saved what it could; quitting proceeds immediately.
+#[tauri::command]pub fn quit_ready(window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<(),NativeError>{validate_window_label(window.label())?;if QUIT_FLUSHING.load(std::sync::atomic::Ordering::Acquire){finish_quit(&app);}Ok(())}
 pub fn on_app_event(app:&tauri::AppHandle,event:&tauri::RunEvent){
- if let tauri::RunEvent::ExitRequested{api,..}=event{if crate::recording::request_exit(app){api.prevent_exit();}}
+ if let tauri::RunEvent::ExitRequested{api,..}=event{
+  if crate::recording::request_exit(app){api.prevent_exit();}
+  // R05: give the renderer a bounded chance to save the open draft and Settings fields before quitting.
+  else if !QUIT_FLUSHED.load(std::sync::atomic::Ordering::Acquire){api.prevent_exit();begin_quit_flush(app);}
+ }
+ // R06: never leave an FTP upload running after the app has quit.
+ if let tauri::RunEvent::Exit=event{crate::ftp::terminate_transfers();}
  #[cfg(target_os="macos")]
  if let tauri::RunEvent::Reopen{has_visible_windows,..}=event {
   if crate::recording::active(app){return;}

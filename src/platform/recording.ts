@@ -28,6 +28,7 @@ export const openRecording=(id:string,requestId?:string)=>call<void>("recording_
 export const takeVideoOpen=(lease:string)=>call<{id:string;requestId?:string;uploadImmediately?:boolean}|null>("recording_take",{lease});
 export const failVideoOpen=(requestId:string)=>call<void>("recording_open_failed",{requestId});
 export const saveVideo=(id:string,draft:VideoDraft)=>call<boolean>("recording_save",{request:{id,draft:nativeVideoDraft(draft)}});
+export const saveVideoGif=(id:string,draft:VideoDraft)=>call<boolean>("recording_save_gif",{request:{id,draft:nativeVideoDraft(draft)}});
 export const copyVideo=(id:string,draft:VideoDraft)=>call<void>("recording_copy",{request:{id,draft:nativeVideoDraft(draft)}});
 export const enqueueVideo=(id:string,draft:VideoDraft)=>call<FtpQueueItem>("ftp_enqueue_video",{request:{id,draft:nativeVideoDraft(draft)}});
 export const readFtpVideo=(id:string,force=false)=>call<VideoClip>("ftp_video_preview",{id,force});

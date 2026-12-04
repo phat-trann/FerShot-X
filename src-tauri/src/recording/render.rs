@@ -120,11 +120,11 @@ pub fn has_audio(path:&Path)->Result<bool,NativeError>{objc2::exception::catch(|
 pub fn describe(path:&Path)->Result<(u32,u32,u64),NativeError>{objc2::exception::catch(||describe_inner(path)).unwrap_or_else(|_|Err(fail()))}
 fn describe_inner(path:&Path)->Result<(u32,u32,u64),NativeError>{unsafe{let source=asset(path)?;let video=tracks(&source,objc2_av_foundation::AVMediaTypeVideo.ok_or_else(fail)?)?.into_iter().next().ok_or_else(fail)?;let size:NSSize=msg_send![&*video.0,naturalSize];let time:CMTime=msg_send![&*source,duration];let duration=time.seconds()*1000.;if ![size.width,size.height,duration].iter().all(|v|v.is_finite())||size.width<2.||size.height<2.||size.width>4096.||size.height>4096.||duration<100.||duration>MAX_DURATION_MS as f64{return Err(fail())}Ok((size.width.round()as u32,size.height.round()as u32,duration.round()as u64))}}
 
-#[cfg(test)]mod tests{
+#[cfg(test)]pub(super) mod tests{
  use super::*;
  /// Creates only solid-color pixels in an owned temporary file; never records
  /// a display/audio device or accesses the user's Library.
- unsafe fn fixture(path:&Path){unsafe{
+ pub(in crate::recording) unsafe fn fixture(path:&Path){unsafe{
   let url=NSURL::fileURLWithPath(&NSString::from_str(path.to_str().unwrap()));let allocated:objc2::rc::Allocated<AnyObject>=msg_send![class(c"AVAssetWriter").unwrap(),alloc];let mut error=std::ptr::null_mut::<NSError>();let writer:Option<Retained<AnyObject>>=msg_send![allocated,initWithURL:&*url,fileType:objc2_av_foundation::AVFileTypeMPEG4.unwrap(),error:&mut error];let writer=writer.unwrap();
   let settings:Retained<AnyObject>=msg_send![class(c"NSMutableDictionary").unwrap(),dictionary];
   let _:()=msg_send![&*settings,setObject:objc2_av_foundation::AVVideoCodecTypeH264.unwrap(),forKey:objc2_av_foundation::AVVideoCodecKey.unwrap()];

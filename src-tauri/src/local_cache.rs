@@ -86,7 +86,7 @@ fn read_at(cache: &LocalCache, id: &str) -> Result<ImagePayload, NativeError> {
 pub async fn local_cache_list(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<Vec<Entry>, NativeError> {
     crate::library_window::validate_reader(window.label())?;
     tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<LocalStore>(); let _guard = state.0.lock().map_err(|_| fail())?;
+        let state = app.state::<LocalStore>(); let _guard = state.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         list_at(&open(&root(&app)?)?)
     }).await.map_err(|_| fail())?
 }
@@ -94,7 +94,7 @@ pub async fn local_cache_list(window: tauri::WebviewWindow, app: tauri::AppHandl
 pub async fn local_cache_remove(id: String, expected_revision:Option<String>,window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<bool, NativeError> {
     crate::library_window::validate_reader(window.label())?;
     tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<LocalStore>(); let _guard = state.0.lock().map_err(|_| fail())?;
+        let state = app.state::<LocalStore>(); let _guard = state.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let removed = remove_at(&open(&root(&app)?)?,&id,expected_revision.as_deref())?;
         if removed { let _ = app.emit("fershot-library-updated", "local"); }
         Ok(removed)
@@ -184,7 +184,7 @@ mod tests {
 }
 
 pub fn library_snapshot(app:&tauri::AppHandle,id:&str)->Result<(String,ImagePayload,Option<serde_json::Value>),NativeError>{
- let state=app.state::<LocalStore>();let _lock=state.0.lock().map_err(|_|fail())?;let cache=open(&root(app)?)?;let cached=cache.read(id).map_err(|_|fail())?;let draft=draft_at(&cache,id,&cached.png_bytes)?;let raster=Raster::decode(&cached.png_bytes).map_err(|_|fail())?;let(width,height)=raster.dimensions();let image=ImagePayload{png_base64:STANDARD.encode(&cached.png_bytes),width,height,byte_size:cached.png_bytes.len(),display_scale:None};Ok((cached.metadata.name,image,draft))
+ let state=app.state::<LocalStore>();let _lock=state.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);let cache=open(&root(app)?)?;let cached=cache.read(id).map_err(|_|fail())?;let draft=draft_at(&cache,id,&cached.png_bytes)?;let raster=Raster::decode(&cached.png_bytes).map_err(|_|fail())?;let(width,height)=raster.dimensions();let image=ImagePayload{png_base64:STANDARD.encode(&cached.png_bytes),width,height,byte_size:cached.png_bytes.len(),display_scale:None};Ok((cached.metadata.name,image,draft))
 }
 
 fn thumbnail_at(cache:&LocalCache,id:&str)->Result<ImagePayload,NativeError>{
@@ -193,7 +193,7 @@ fn thumbnail_at(cache:&LocalCache,id:&str)->Result<ImagePayload,NativeError>{
  crate::imaging::payload(raster.resize(128,96).map_err(|_|fail())?)
 }
 pub fn library_thumbnail(app:&tauri::AppHandle,id:&str)->Result<ImagePayload,NativeError>{
- let state=app.state::<LocalStore>();let _lock=state.0.lock().map_err(|_|fail())?;
+ let state=app.state::<LocalStore>();let _lock=state.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
  thumbnail_at(&open(&root(app)?)?,id)
 }
 
@@ -206,7 +206,7 @@ fn validate_draft(value:&serde_json::Value,width:u32,height:u32)->Result<(),Nati
 }
 #[tauri::command]pub async fn local_cache_save_draft(request:DraftRequest,window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<Entry,NativeError>{
  validate_window_label(window.label())?;tauri::async_runtime::spawn_blocking(move||{
- let store=app.state::<LocalStore>();let _lock=store.0.lock().map_err(|_|fail())?;let cache=open(&root(&app)?)?;
+ let store=app.state::<LocalStore>();let _lock=store.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);let cache=open(&root(&app)?)?;
  // Validate and stage one PNG/metadata/draft transaction before replacing any live file.
  let result=if let Some(ref png)=request.png_base64{
   let existing=cache.list_valid().map_err(|_|fail())?.into_iter().find(|row|row.id==request.id);

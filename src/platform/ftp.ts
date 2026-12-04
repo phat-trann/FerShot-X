@@ -36,3 +36,12 @@ export const readPreviewAuth=()=>call<PreviewAuth>("ftp_read_preview_auth");
 export const savePreviewAuth=(settings:PreviewAuth,password:string|null)=>call<PreviewAuth>("ftp_save_preview_auth",{settings,password});
 
 export const openFtpInBrowser=(id:string)=>call<void>("ftp_open_in_browser",{id});
+/** Percent of each running upload, from the native transfer's progress output. */
+export async function listenFtpProgress(handler: (progress: { id: string; percent: number }) => void): Promise<() => void> {
+  if (!isTauri()) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen<{ id: string; percent: number }>("fershot-ftp-progress", event => {
+    const value = event.payload;
+    if (value && typeof value.id === "string" && Number.isInteger(value.percent) && value.percent >= 0 && value.percent <= 100) handler(value);
+  });
+}

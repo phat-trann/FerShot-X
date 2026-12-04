@@ -43,6 +43,5 @@ Report failing tests honestly, separating pre-existing failures from new ones.
 
 ## Known open risks
 
-- R05: work in progress may not persist if the app quits mid-operation.
-- R06: the `curl` child used for FTP uploads is not terminated on Quit.
-- R07: legacy items with identical timestamps can collide.
+- Quit saves the open draft and Settings within a 2 s bound (R05); a slower save can still be cut off.
+- R06 (curl on Quit) and R07 (timestamp name reuse) were fixed in 2.1.0; keep their regression tests.

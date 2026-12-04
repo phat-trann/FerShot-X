@@ -22,6 +22,8 @@ test("FTP preview reuses A after B and tab changes, while Refresh reloads it", a
   await page.getByRole("button", { name: "Refresh library", exact: true }).click();
   await expect.poll(reads).toEqual(["ftp-0", "ftp-1", "ftp-0"]); await expect(preview).toBeVisible();
   await page.getByRole("button", { name: "Remove history", exact: true }).click();
-  await expect(page.getByRole("option")).toHaveCount(1); await expect(preview).toHaveAttribute("alt", "Image1.png");
-  expect(await reads()).toEqual(["ftp-0", "ftp-1", "ftp-0", "ftp-1"]);
+  await expect(page.getByRole("option")).toHaveCount(1); await expect(preview).toHaveAttribute("alt", "Image1.png"); await expect(preview).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__CALLS__.filter((c: any) => c.command === "ftp_remove").map((c: any) => c.args.id))).toEqual(["ftp-0"]);
+  // Removing A is unrelated to B: B's unchanged history entry keeps its cached preview (docs/releases/1.5.1.md).
+  expect(await reads()).toEqual(["ftp-0", "ftp-1", "ftp-0"]);
 });

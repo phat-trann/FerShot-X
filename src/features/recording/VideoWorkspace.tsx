@@ -12,7 +12,7 @@ import {VideoEffects} from "./VideoEffects";
 import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import {Stage,Layer,Group,Rect,Transformer} from "react-konva";
 import type Konva from "konva";
-import {Play,Pause,SkipBack,Copy,Save,CloudUpload,MousePointer2,Highlighter,Undo2,Redo2,Trash2,Volume2,VolumeX,RotateCcw,MoveUpRight,Type,RectangleHorizontal} from "lucide-react";
+import {Play,Pause,SkipBack,Copy,Save,ImagePlay,CloudUpload,MousePointer2,Highlighter,Undo2,Redo2,Trash2,Volume2,VolumeX,RotateCcw,MoveUpRight,Type,RectangleHorizontal} from "lucide-react";
 import {EditorToolbarProvider,EditorToolStrip,EditorTool} from "../../components/EditorToolbarLayout";
 import {WindowTitleBar} from "../../components/WindowTitleBar";
 import {Button} from "../../components/ui/button";
@@ -23,7 +23,7 @@ import {Video} from "../../components/ui/video";
 import {ToolHint} from "../../components/ui/tool-hint";
 import {fitEditorWindow,showEditor} from "../../platform/library";
 import {hideWorkspace,copyText,openImageDialog,captureImageWithScale} from "../../platform/native";
-import {copyVideo,saveVideo,enqueueVideo,saveVideoDraft,videoSource,readSystemCursor} from "../../platform/recording";
+import {copyVideo,saveVideo,saveVideoGif,enqueueVideo,saveVideoDraft,videoSource,readSystemCursor} from "../../platform/recording";
 import {startFtpUpload} from "../../platform/ftp";
 import {useSettingsAutosave} from "../../use-settings-autosave";
 import {formatTime,cueTimeRange,type VideoDocument,type VideoDraft,type VideoHighlight,type VideoAnnotationKind} from "./model";
@@ -77,9 +77,9 @@ export default function VideoWorkspace({document:doc,requestId,initialUpload,ini
  useLayoutEffect(()=>{const node=surface.current;if(!node)return;const measure=()=>setViewport({width:Math.max(1,node.clientWidth),height:Math.max(1,node.clientHeight)});const observer=new ResizeObserver(measure);observer.observe(node);measure();return()=>observer.disconnect();},[]);
  useLayoutEffect(()=>{const node=selected?nodes.current.get(selected):null;transformer.current?.nodes(node&&!playing&&!draft.timeline?.layers.some(l=>l.highlightId===selected&&l.locked)?[node]:[]);},[selected,draft.highlights,draft.timeline,time,playing]);
  useEffect(()=>{const mask=()=>{if(surface.current)surface.current.style.visibility="hidden";},restore=()=>{if(surface.current)surface.current.style.visibility="visible";};window.addEventListener("fershot-capture-starting",mask);window.addEventListener("fershot-editor-presented",restore);return()=>{window.removeEventListener("fershot-capture-starting",mask);window.removeEventListener("fershot-editor-presented",restore);};},[]);
- async function output(kind:"copy"|"save"|"upload"){
+ async function output(kind:"copy"|"save"|"gif"|"upload"){
   if(pending.current)return;pending.current=true;setBusy(true);setError("");pause();
-  try{await autosave.flush();let completed=false;const value=latest.current;if(kind==="copy"){await copyVideo(clip.id,value);await hideWorkspace();completed=true;}else if(kind==="save"){if(await saveVideo(clip.id,value)){await hideWorkspace();completed=true;}}else{const job=queuedUpload.current??await enqueueVideo(clip.id,value);queuedUpload.current=job;try{await copyText(job.url);}catch{setError("Upload queued. Copy its link from Library.");}await startFtpUpload(job.id);queuedUpload.current=null;await hideWorkspace();completed=true;}if(completed)onComplete?.();}
+  try{await autosave.flush();let completed=false;const value=latest.current;if(kind==="copy"){await copyVideo(clip.id,value);await hideWorkspace();completed=true;}else if(kind==="save"||kind==="gif"){if(await (kind==="gif"?saveVideoGif:saveVideo)(clip.id,value)){await hideWorkspace();completed=true;}}else{const job=queuedUpload.current??await enqueueVideo(clip.id,value);queuedUpload.current=job;try{await copyText(job.url);}catch{setError("Upload queued. Copy its link from Library.");}await startFtpUpload(job.id);queuedUpload.current=null;await hideWorkspace();completed=true;}if(completed)onComplete?.();}
   catch(error){if(alive.current)setError(error instanceof Error?error.message:"Video output failed. Retry.");}
   finally{pending.current=false;if(alive.current)setBusy(false);}
  }
@@ -103,7 +103,8 @@ export default function VideoWorkspace({document:doc,requestId,initialUpload,ini
    <EditorTool order={-1} label="Add Image" hint={false}><EditorAddImage disabled={busy||playing||!ready} onAdd={action=>void insertImage(action)}/></EditorTool>
    <EditorTool order={0} label="Copy Video" shortcut="⌘C"><Button icon={Copy} variant="ghost" size="icon" aria-label="Copy video" disabled={busy||!ready} onClick={()=>void output("copy")}/></EditorTool>
    <EditorTool order={1} label="Save Video" shortcut="⌘⇧S"><Button icon={Save} variant="ghost" size="icon" aria-label="Save video" disabled={busy||!ready} onClick={()=>void output("save")}/></EditorTool>
-   <EditorTool order={2} label="Upload" shortcut="⌘S"><Button icon={CloudUpload} variant="ghost" size="icon" aria-label="Upload video" disabled={busy||!ready} onClick={()=>void output("upload")}/></EditorTool>
+   <EditorTool order={2} label="Save as GIF"><Button icon={ImagePlay} variant="ghost" size="icon" aria-label="Save video as GIF" disabled={busy||!ready} onClick={()=>void output("gif")}/></EditorTool>
+   <EditorTool order={3} label="Upload" shortcut="⌘S"><Button icon={CloudUpload} variant="ghost" size="icon" aria-label="Upload video" disabled={busy||!ready} onClick={()=>void output("upload")}/></EditorTool>
    <EditorTool order={10} label="Select"><Button icon={MousePointer2} variant="ghost" size="icon" aria-label="Select video element" aria-pressed={tool==="select"} disabled={busy} onClick={()=>{setTool("select");setSelected(null);}}/></EditorTool>
    <EditorTool order={11} label="Highlight"><Button icon={Highlighter} variant="ghost" size="icon" aria-label="Highlight video" aria-pressed={tool==="highlight"} disabled={busy||playing||!ready} onClick={()=>setTool("highlight")}/></EditorTool>
    <EditorTool order={12} label="Arrow"><Button icon={MoveUpRight} variant="ghost" size="icon" aria-label="Arrow video" aria-pressed={tool==="arrow"} disabled={busy||playing||!ready} onClick={()=>setTool("arrow")}/></EditorTool>

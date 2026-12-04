@@ -26,10 +26,25 @@ pub fn update_repeat_availability(app: &tauri::AppHandle, available: bool) {
         if let Ok(item)=state.repeat.lock(){if let Some(item)=item.as_ref(){let _=item.set_enabled(available&&!crate::recording::active(app));}}
     }
 }
+/// Screen captures after a visible countdown in the menu bar title (for menus and tooltips).
+const TIMED_ITEMS:&[(&str,&str)]=&[("capture-timed-3","Capture Screen in 3 Seconds"),("capture-timed-5","Capture Screen in 5 Seconds"),("capture-timed-10","Capture Screen in 10 Seconds")];
+static COUNTDOWN:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(false);
+/// Count down in the menu bar, then capture the screen as the menu does. One countdown at a time.
+pub fn start_timed_capture(app:&tauri::AppHandle,seconds:u64){
+    if COUNTDOWN.swap(true,Ordering::AcqRel){return}
+    let app=app.clone();
+    std::thread::spawn(move||{
+        let tray=app.tray_by_id(ID);
+        for remaining in (1..=seconds).rev(){if let Some(tray)=&tray{let _=tray.set_title(Some(remaining.to_string()));}std::thread::sleep(std::time::Duration::from_secs(1));}
+        if let Some(tray)=&tray{let _=tray.set_title(None::<&str>);}
+        COUNTDOWN.store(false,Ordering::Release);
+        crate::shortcuts::dispatch_action(&app,"capture-fullscreen",true);
+    });
+}
 fn lucide_icon(name:&str)->tauri::image::Image<'static>{let bytes:&[u8]=match name{
  "monitor-play"=>include_bytes!("../icons/menu/monitor-play.png"),"monitor-stop"=>include_bytes!("../icons/menu/monitor-stop.png"),
  "cloud-sync"=>include_bytes!("../icons/menu/cloud-sync.png"),"monitor-cog"=>include_bytes!("../icons/menu/monitor-cog.png"),"square-library"=>include_bytes!("../icons/menu/square-library.png"),"monitor"=>include_bytes!("../icons/menu/monitor.png"),"scan-square"=>include_bytes!("../icons/menu/scan-square.png"),"scan-text"=>include_bytes!("../icons/menu/scan-text.png"),"gallery-vertical"=>include_bytes!("../icons/menu/gallery-vertical.png"),"app-window-mac"=>include_bytes!("../icons/menu/app-window-mac.png"),"folder-open"=>include_bytes!("../icons/menu/folder-open.png"),"clipboard-list"=>include_bytes!("../icons/menu/clipboard-list.png"),"cog"=>include_bytes!("../icons/menu/cog.png"),"circle-power"=>include_bytes!("../icons/menu/circle-power.png"),"cloud-upload"=>include_bytes!("../icons/menu/cloud-upload.png"),_=>include_bytes!("../icons/menu/ellipsis.png")};let image=image::load_from_memory(bytes).expect("Bundled Lucide icon").to_rgba8();let(w,h)=image.dimensions();tauri::image::Image::new_owned(image.into_raw(),w,h)}
-fn icon_for(id:&str)->&str{match id{"check-updates"=>"cloud-sync","launch-startup"=>"monitor-cog","show-workspace"=>"square-library","record-screen"=>"monitor-play","record-area"|"record-stop"=>"monitor-stop","capture-fullscreen"=>"monitor","ocr-capture"=>"scan-text","capture-area"|"capture-repeat-region"=>"scan-square","capture-scrolling"=>"gallery-vertical","capture-active-window"|"capture-window"=>"app-window-mac","open-file"=>"folder-open","open-clipboard"=>"clipboard-list","capture-instant-upload"=>"cloud-upload",_=>"ellipsis"}}
+fn icon_for(id:&str)->&str{match id{"upload-clipboard"=>"cloud-upload","capture-timed-3"|"capture-timed-5"|"capture-timed-10"=>"monitor","check-updates"=>"cloud-sync","launch-startup"=>"monitor-cog","show-workspace"=>"square-library","record-screen"=>"monitor-play","record-area"|"record-stop"=>"monitor-stop","capture-fullscreen"=>"monitor","ocr-capture"=>"scan-text","capture-area"|"capture-repeat-region"=>"scan-square","capture-scrolling"=>"gallery-vertical","capture-active-window"|"capture-window"=>"app-window-mac","open-file"=>"folder-open","open-clipboard"=>"clipboard-list","capture-instant-upload"=>"cloud-upload",_=>"ellipsis"}}
 fn recording_item_enabled(id:&str,active:bool,repeat_available:bool)->bool{if id=="record-stop"{active}else if id=="capture-repeat-region"{!active&&repeat_available}else{!active}}
 pub fn update_recording(app:&tauri::AppHandle,phase:&str,_elapsed_ms:u64){
  let active=matches!(phase,"starting"|"recording"|"stopping");
@@ -62,6 +77,9 @@ pub fn build(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     more.append(&PredefinedMenuItem::separator(app)?)?;
     more.append(&item("open-file", "Open File…")?)?;
     more.append(&item("open-clipboard", "Load From Clipboard")?)?;
+    more.append(&item("upload-clipboard", "Upload Clipboard Image")?)?;
+    more.append(&PredefinedMenuItem::separator(app)?)?;
+    for (id,title) in TIMED_ITEMS { more.append(&item(id,title)?)?; }
     menu.append(&more)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     let instant_enabled=crate::capture_upload::read(app).unwrap_or(false);

@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { flushSync } from "react-dom";
 import { Settings2, SquareLibrary, SquarePen, X } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
+import { invoke } from "./platform/ipc";
 import { WindowActivityContext, WindowChromeContext, WindowLayoutContext } from "./window-context";
 import {
   DEFAULT_WINDOW_LAYOUT, readWindowLayout, listenWindowLayout, setWindowLayout,
@@ -129,6 +130,21 @@ export default function WindowShell() {
     void listenWindowShown().then(dispose => { if (live) off = dispose; else dispose(); }).catch(() => {});
     return () => { live = false; off?.(); };
   }, []);
+  // R05: on Quit, save the open draft and pending Settings fields, then let native exit (it never waits > 2 s).
+  useEffect(() => {
+    if (!main || !isTauri()) return;
+    let live = true, off: (() => void) | undefined;
+    void import("@tauri-apps/api/event").then(async ({ listen }) => {
+      const dispose = await listen("fershot-before-quit", async () => {
+        const pending: Promise<unknown>[] = [flushSettings()];
+        window.dispatchEvent(new CustomEvent("fershot-before-update", { detail: pending }));
+        await Promise.allSettled(pending);
+        await invoke("quit_ready").catch(() => {});
+      });
+      if (live) off = dispose; else dispose();
+    }).catch(() => {});
+    return () => { live = false; off?.(); };
+  }, [main]);
   // Load the Settings chunk ahead of time so a menu-bar "Settings…" never waits for it.
   useEffect(() => { if (main && unified) void import("./PreferencesWindow"); }, [main, unified]);
   useEffect(() => {

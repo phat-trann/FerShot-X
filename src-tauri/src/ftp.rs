@@ -80,12 +80,21 @@ fn write_private(path:&Path, bytes:&[u8]) -> Result<(),NativeError> {
     let mut file=options.open(path).map_err(|_| fail("Cannot create private FTP data file."))?;
     file.write_all(bytes).and_then(|_|file.sync_all()).map_err(|_|fail("Cannot persist FTP data."))
 }
+/// Unfinished jobs (pending, uploading, failed) hold retry-cache files and are bounded tightly.
+const MAX_UNFINISHED_JOBS:usize=256;
+/// Finished uploads stay listed in Library → FTP as history; only their thumbnail is kept.
+const MAX_QUEUE_ITEMS:usize=2000;
+fn queue_room(jobs:&[Job])->Result<(),NativeError>{
+    if jobs.len()>=MAX_QUEUE_ITEMS {return Err(fail("FTP history is full (2,000 items). Remove old entries in Library → FTP first."))}
+    if jobs.iter().filter(|j|j.item.status!="success").count()>=MAX_UNFINISHED_JOBS {return Err(fail("FTP queue has 256 unfinished uploads. Retry or remove failed entries first."))}
+    Ok(())
+}
 fn load(dir:&Path) -> Result<Vec<Job>,NativeError> {
     let path=dir.join("queue.json");
     if !path.exists() { return Ok(Vec::new()); }
     if fs::symlink_metadata(&path).map_err(|_| fail("Cannot read FTP queue metadata."))?.file_type().is_symlink() || fs::metadata(&path).map_err(|_|fail("Cannot read FTP queue."))?.len()>4*1024*1024 { return Err(fail("FTP queue is invalid or too large.")); }
     let jobs:Vec<Job>=serde_json::from_slice(&fs::read(path).map_err(|_|fail("Cannot read FTP queue."))?).map_err(|_|fail("FTP queue is damaged; its original file has been preserved."))?;
-    if jobs.len()>256 { return Err(fail("FTP queue exceeds its item limit.")); }
+    if jobs.len()>MAX_QUEUE_ITEMS { return Err(fail("FTP queue exceeds its item limit.")); }
     for job in &jobs {
         validate(&job.settings)?; valid_id(&job.item.id)?;
         if job.item.source_revision.as_ref().is_some_and(|revision|revision.is_empty()||revision.len()>128||!revision.bytes().all(|b|b.is_ascii_hexdigit()||b==b'-')){return Err(fail("FTP source snapshot is invalid; original file preserved."))}
@@ -221,7 +230,7 @@ fn enqueue_png(app:&tauri::AppHandle,source_id:String,display_name:String,bytes:
         let store=app.state::<FtpStore>();let _lock=store.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);let dir=root(app)?;
         let settings=settings_load(&dir)?.ok_or_else(||fail("Configure FTP in Settings before uploading."))?;
         let mut jobs=load(&dir)?;
-        if jobs.len()>=256 {return Err(fail("FTP queue is full. Remove old entries first."))}
+        queue_room(&jobs)?;
         let used:u64=fs::read_dir(&dir).map_err(|_|fail("Cannot inspect FTP cache."))?.filter_map(Result::ok).filter_map(|e|e.metadata().ok()).map(|m|m.len()).sum();
         if used.saturating_add(bytes.len() as u64)>512*1024*1024 {return Err(fail("FTP retry cache reached 512 MiB. Remove old entries first."))}
         let id=fresh_id();let time=now();
@@ -420,6 +429,15 @@ pub fn recover(app:&tauri::AppHandle)->Result<(),NativeError>{
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]fn finished_history_does_not_fill_the_upload_queue() {
+        let job=|status:&str|Job{settings:sample(),remote_name:None,item:QueueItem{id:"1-1".into(),source_id:"s".into(),name:"n".into(),remote_path:"/p".into(),url:"u".into(),status:status.into(),created_at:1,updated_at:1,error:None,error_code:None,source_revision:None}};
+        let mut jobs:Vec<Job>=(0..300).map(|_|job("success")).collect();
+        assert!(queue_room(&jobs).is_ok());
+        jobs.extend((0..MAX_UNFINISHED_JOBS).map(|i|job(if i%2==0{"failed"}else{"pending"})));
+        assert!(queue_room(&jobs).is_err());
+        jobs.truncate(300);jobs.extend((jobs.len()..MAX_QUEUE_ITEMS).map(|_|job("success")));
+        assert!(queue_room(&jobs).is_err());
+    }
     #[test]fn curl_progress_output_yields_the_latest_whole_percentage() {
         assert_eq!(progress_percent("\r##########                    12.5%"),Some(12));
         assert_eq!(progress_percent("\r###   9.0%\r#####   42.7%"),Some(42));
@@ -684,7 +702,7 @@ pub fn ensure_update_idle(app:&tauri::AppHandle)->Result<(),NativeError>{let sto
 #[tauri::command]pub async fn ftp_enqueue_video(request:crate::recording::ExportRequest,window:tauri::WebviewWindow,app:tauri::AppHandle,jobs:tauri::State<'_,crate::imaging::NativeJobs>)->Result<QueueItem,NativeError>{
  require_main(&window)?;let guard=jobs.acquire()?;
  tauri::async_runtime::spawn_blocking(move||{let _guard=guard;let prepared=crate::recording::prepare_upload(&app,request)?;let size=fs::metadata(&prepared.path).map_err(|_|fail("Video export is unavailable."))?.len();
-  let store=app.state::<FtpStore>();let _lock=store.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);let dir=root(&app)?;let settings=settings_load(&dir)?.ok_or_else(||fail("Configure FTP in Settings before uploading."))?;let mut queue=load(&dir)?;if queue.len()>=256{return Err(fail("FTP queue is full."))}
+  let store=app.state::<FtpStore>();let _lock=store.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);let dir=root(&app)?;let settings=settings_load(&dir)?.ok_or_else(||fail("Configure FTP in Settings before uploading."))?;let mut queue=load(&dir)?;queue_room(&queue)?;
   let used:u64=fs::read_dir(&dir).map_err(|_|fail("Cannot inspect FTP retry cache."))?.filter_map(Result::ok).filter_map(|e|e.metadata().ok()).map(|m|m.len()).sum();if used.saturating_add(size)>2*1024*1024*1024{return Err(fail("Video retry cache reached 2 GiB. Remove old pending entries first."))}
   let id=fresh_id();let time=now();let name=match settings.naming_mode{NamingMode::Random=>format!("recording-{id}.mp4"),NamingMode::Timestamp=>reserve_timestamp_name_for(&dir,&queue,(time/1000)as i64,"mp4")?};let date=chrono::DateTime::from_timestamp_millis(time as i64).ok_or_else(||fail("System time unavailable."))?.with_timezone(&chrono::Local);let settings=freeze_destination(settings,&date);let(remote_path,url)=target(&settings,&name);
   let source_revision=Some(crate::recording::document_revision(&prepared.doc));
